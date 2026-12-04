@@ -95,9 +95,9 @@
     var info = syncInfo || LWD.sync.getStatus();
     var labelMap = {
       local: '僅本機儲存',
-      pending: '等待背景同步',
-      syncing: '正在同步...',
-      synced: 'Gist 雲端同步',
+      pending: info.encrypted ? '等待加密同步' : '等待背景同步',
+      syncing: info.encrypted ? '正在加密同步...' : '正在同步...',
+      synced: info.encrypted ? 'Gist 加密同步' : 'Gist 雲端同步',
       error: '同步發生錯誤'
     };
 
@@ -107,8 +107,10 @@
 
     var labelEl = document.getElementById('sync-status-label');
     var subEl = document.getElementById('sync-status-sub');
+    var pillIcon = document.querySelector('#sidebar-sync-btn .sync-pill-icon');
     if (labelEl) labelEl.textContent = labelMap[info.status] || '本機儲存';
     if (subEl) subEl.textContent = info.message || '點擊設定 Gist 同步';
+    if (pillIcon) pillIcon.innerHTML = LWD.utils.icon(info.encrypted ? 'lock' : 'cloud', 16);
   }
 
   // ---- Routing & Rendering ----

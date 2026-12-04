@@ -456,6 +456,8 @@
       token: '',
       gistId: '',
       autoSync: true,
+      encryptEnabled: false,
+      passphrase: '',
       lastSyncedAt: null
     };
     try {
@@ -466,6 +468,8 @@
         token: typeof parsed.token === 'string' ? parsed.token : '',
         gistId: typeof parsed.gistId === 'string' ? parsed.gistId : '',
         autoSync: parsed.autoSync !== false,
+        encryptEnabled: Boolean(parsed.encryptEnabled),
+        passphrase: typeof parsed.passphrase === 'string' ? parsed.passphrase : '',
         lastSyncedAt: parsed.lastSyncedAt || null
       };
     } catch (e) {

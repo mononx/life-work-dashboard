@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GitHub Secret Gist Sync & JSON Backup / Restore
+   GitHub Secret Gist Sync (with AES-256-GCM E2EE) & JSON Backup / Restore
    ========================================================================== */
 
 (function (global) {
@@ -13,7 +13,8 @@
   var syncState = {
     status: 'local', // 'local' | 'pending' | 'syncing' | 'synced' | 'error'
     message: '點擊設定 Gist 同步',
-    lastError: ''
+    lastError: '',
+    encrypted: false
   };
 
   var statusListeners = [];
@@ -27,10 +28,16 @@
     };
   }
 
+  function isE2EEActive(cfg) {
+    var c = cfg || LWD.store.getSyncConfig();
+    return Boolean(c.encryptEnabled && c.passphrase && c.passphrase.trim());
+  }
+
   function setStatus(status, message, lastError) {
     syncState.status = status;
     syncState.message = message || '';
     syncState.lastError = lastError || '';
+    syncState.encrypted = isE2EEActive();
     statusListeners.forEach(function (fn) {
       try {
         fn(Object.assign({}, syncState));
@@ -39,7 +46,7 @@
   }
 
   function getStatus() {
-    return Object.assign({}, syncState);
+    return Object.assign({}, syncState, { encrypted: isE2EEActive() });
   }
 
   function buildHeaders(token) {
@@ -85,7 +92,6 @@
     var gists = await githubFetch('/gists?per_page=100', { method: 'GET' }, tk);
     if (!Array.isArray(gists)) return null;
 
-    // Prefer private (secret) gist containing our canonical backup file
     var match = gists.find(function (g) {
       return !g.public && g.files && g.files[GIST_FILENAME];
     });
@@ -105,12 +111,12 @@
     };
   }
 
-  async function createSecretGist(token, payload) {
+  async function createSecretGist(token, contentObj) {
     var files = {};
     files[GIST_FILENAME] = {
-      content: JSON.stringify(payload, null, 2)
+      content: JSON.stringify(contentObj, null, 2)
     };
-    var created = await githubFetch('/gists', {
+    return githubFetch('/gists', {
       method: 'POST',
       body: JSON.stringify({
         description: GIST_DESCRIPTION,
@@ -118,33 +124,40 @@
         files: files
       })
     }, token);
-    return created;
   }
 
-  async function updateSecretGist(token, gistId, payload) {
+  async function updateSecretGist(token, gistId, contentObj) {
     var files = {};
     files[GIST_FILENAME] = {
-      content: JSON.stringify(payload, null, 2)
+      content: JSON.stringify(contentObj, null, 2)
     };
-    var updated = await githubFetch('/gists/' + encodeURIComponent(gistId), {
+    return githubFetch('/gists/' + encodeURIComponent(gistId), {
       method: 'PATCH',
       body: JSON.stringify({
         description: GIST_DESCRIPTION,
         files: files
       })
     }, token);
-    return updated;
   }
 
   async function pushToGist(opts) {
     var cfg = LWD.store.getSyncConfig();
     var token = ((opts && opts.token) || cfg.token || '').trim();
     var gistId = ((opts && opts.gistId !== undefined) ? opts.gistId : cfg.gistId || '').trim();
+    var encryptEnabled = (opts && opts.encryptEnabled !== undefined) ? Boolean(opts.encryptEnabled) : Boolean(cfg.encryptEnabled);
+    var passphrase = (opts && opts.passphrase !== undefined) ? String(opts.passphrase) : String(cfg.passphrase || '');
     var silent = Boolean(opts && opts.silent);
 
     if (!token) {
       setStatus('local', '點擊設定 Gist 同步');
       if (!silent) throw new Error('請先設定 GitHub Personal Access Token');
+      return null;
+    }
+
+    if (encryptEnabled && !passphrase.trim()) {
+      var passErr = new Error('已啟用端對端加密，請先設定備份密碼（未填密碼時不會以明文上傳）。');
+      setStatus('error', '缺少加密密碼', passErr.message);
+      if (!silent) throw passErr;
       return null;
     }
 
@@ -154,33 +167,40 @@
     }
 
     isPushing = true;
-    setStatus('syncing', '正在同步至 Secret Gist...');
+    setStatus('syncing', encryptEnabled ? '正在加密並同步至 Secret Gist...' : '正在同步至 Secret Gist...');
 
     try {
       var payload = LWD.store.exportPayload();
+      var uploadBody = encryptEnabled
+        ? await LWD.crypto.encryptJson(payload, passphrase)
+        : payload;
+
       var result;
       var wasCreated = false;
 
       if (!gistId) {
-        result = await createSecretGist(token, payload);
+        result = await createSecretGist(token, uploadBody);
         gistId = result.id;
         wasCreated = true;
       } else {
-        result = await updateSecretGist(token, gistId, payload);
+        result = await updateSecretGist(token, gistId, uploadBody);
       }
 
       var syncedAt = new Date().toISOString();
       LWD.store.saveSyncConfig({
         token: token,
         gistId: gistId,
+        encryptEnabled: encryptEnabled,
+        passphrase: passphrase,
         lastSyncedAt: syncedAt
       });
 
-      setStatus('synced', '已同步・' + LWD.utils.formatRelativeTime(syncedAt));
+      setStatus('synced', (encryptEnabled ? '已加密同步・' : '已同步・') + LWD.utils.formatRelativeTime(syncedAt));
       return {
         gistId: gistId,
         htmlUrl: result.html_url,
         wasCreated: wasCreated,
+        encrypted: encryptEnabled,
         syncedAt: syncedAt
       };
     } catch (err) {
@@ -200,6 +220,7 @@
     var cfg = LWD.store.getSyncConfig();
     var token = ((opts && opts.token) || cfg.token || '').trim();
     var gistId = ((opts && opts.gistId) || cfg.gistId || '').trim();
+    var passphrase = (opts && opts.passphrase !== undefined) ? String(opts.passphrase) : String(cfg.passphrase || '');
 
     if (!token) throw new Error('請先輸入 GitHub Personal Access Token');
 
@@ -217,7 +238,6 @@
       var gist = await githubFetch('/gists/' + encodeURIComponent(gistId), { method: 'GET' }, token);
       var file = gist.files && gist.files[GIST_FILENAME];
       if (!file) {
-        // Fallback to first .json file in gist if renamed
         var keys = gist.files ? Object.keys(gist.files) : [];
         var jsonKey = keys.find(function (k) { return k.endsWith('.json'); });
         if (jsonKey) file = gist.files[jsonKey];
@@ -240,17 +260,39 @@
         throw new Error('Gist 內的 JSON 格式無效，無法解析。');
       }
 
-      var normalized = LWD.store.normalizeData(parsed);
-      setStatus('synced', '已連線・Gist ' + gistId.slice(0, 7));
+      var wasEncrypted = LWD.crypto.isEncryptedEnvelope(parsed);
+      var plainObj = parsed;
+
+      if (wasEncrypted) {
+        try {
+          plainObj = await LWD.crypto.decryptJson(parsed, passphrase);
+        } catch (decErr) {
+          decErr.envelope = parsed;
+          decErr.gistMeta = {
+            gistId: gist.id,
+            htmlUrl: gist.html_url,
+            gistUpdatedAt: gist.updated_at
+          };
+          setStatus('synced', '等待輸入解密密碼');
+          throw decErr;
+        }
+      }
+
+      var normalized = LWD.store.normalizeData(plainObj);
+      setStatus('synced', (wasEncrypted ? '已解密連線・' : '已連線・') + 'Gist ' + gistId.slice(0, 7));
 
       return {
         gistId: gist.id,
         htmlUrl: gist.html_url,
         gistUpdatedAt: gist.updated_at,
+        wasEncrypted: wasEncrypted,
+        usedPassphrase: wasEncrypted ? passphrase : '',
         data: normalized
       };
     } catch (err) {
-      setStatus('error', '拉取失敗', err.message);
+      if (err.code !== 'NEEDS_PASSPHRASE' && err.code !== 'DECRYPT_FAILED') {
+        setStatus('error', '拉取失敗', err.message);
+      }
       throw err;
     }
   }
@@ -258,11 +300,16 @@
   function applyPulledData(pullResult) {
     var syncedAt = new Date().toISOString();
     LWD.store.replaceData(pullResult.data, { skipAutoSync: true, keepTimestamp: true });
-    LWD.store.saveSyncConfig({
+    var patch = {
       gistId: pullResult.gistId,
       lastSyncedAt: syncedAt
-    });
-    setStatus('synced', '已拉取・' + LWD.utils.formatRelativeTime(syncedAt));
+    };
+    if (pullResult.wasEncrypted && pullResult.usedPassphrase) {
+      patch.encryptEnabled = true;
+      patch.passphrase = pullResult.usedPassphrase;
+    }
+    LWD.store.saveSyncConfig(patch);
+    setStatus('synced', (pullResult.wasEncrypted ? '已解密拉取・' : '已拉取・') + LWD.utils.formatRelativeTime(syncedAt));
   }
 
   var debouncedPush = LWD.utils.debounce(function () {
@@ -278,41 +325,44 @@
       return;
     }
     if (!cfg.autoSync) {
-      setStatus('synced', '已設定（手動同步）');
+      setStatus('synced', isE2EEActive(cfg) ? '已設定加密（手動同步）' : '已設定（手動同步）');
       return;
     }
-    setStatus('pending', '等待背景同步...');
+    setStatus('pending', isE2EEActive(cfg) ? '等待背景加密同步...' : '等待背景同步...');
     debouncedPush();
   }
 
   function refreshInitialStatus() {
     var cfg = LWD.store.getSyncConfig();
+    var enc = isE2EEActive(cfg);
     if (!cfg.token) {
       setStatus('local', '點擊設定 Gist 同步');
     } else if (cfg.lastSyncedAt) {
-      setStatus('synced', '已同步・' + LWD.utils.formatRelativeTime(cfg.lastSyncedAt));
+      setStatus('synced', (enc ? '已加密同步・' : '已同步・') + LWD.utils.formatRelativeTime(cfg.lastSyncedAt));
     } else if (cfg.gistId) {
-      setStatus('synced', '已綁定 Gist ' + cfg.gistId.slice(0, 7));
+      setStatus('synced', (enc ? '已綁定加密 Gist ' : '已綁定 Gist ') + cfg.gistId.slice(0, 7));
     } else {
-      setStatus('synced', '已設定 Token（待首次同步）');
+      setStatus('synced', enc ? '已設定加密 Token（待同步）' : '已設定 Token（待首次同步）');
     }
   }
 
-  // ---- JSON Export & Import ----
+  // ---- JSON Export & Import (Plaintext & AES-256-GCM Encrypted) ----
   function exportJsonBackup() {
     var payload = LWD.store.exportPayload();
     var filename = 'life-work-dashboard-backup-' + LWD.utils.todayStr() + '.json';
     LWD.utils.downloadFile(filename, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
-    LWD.utils.toast('已匯出 JSON 備份（不含個人 Token）', 'success');
+    LWD.utils.toast('已匯出明文 JSON 備份（不含 Token 與密碼）', 'success');
   }
 
-  function parseImportedJson(text) {
-    var raw;
-    try {
-      raw = JSON.parse(text);
-    } catch (e) {
-      throw new Error('檔案不是有效的 JSON 格式');
-    }
+  async function exportEncryptedJsonBackup(passphrase) {
+    var payload = LWD.store.exportPayload();
+    var envelope = await LWD.crypto.encryptJson(payload, passphrase);
+    var filename = 'life-work-dashboard-encrypted-' + LWD.utils.todayStr() + '.json';
+    LWD.utils.downloadFile(filename, JSON.stringify(envelope, null, 2), 'application/json;charset=utf-8');
+    LWD.utils.toast('已匯出 AES-256-GCM 加密備份檔', 'success');
+  }
+
+  function validatePlainData(raw) {
     if (!raw || typeof raw !== 'object') {
       throw new Error('JSON 根結構無效');
     }
@@ -320,6 +370,24 @@
       throw new Error('找不到 Life & Work Dashboard 的資料欄位（tasks / records / habits / notes / reminders）');
     }
     return LWD.store.normalizeData(raw);
+  }
+
+  function inspectImportedJson(text) {
+    var raw;
+    try {
+      raw = JSON.parse(text);
+    } catch (e) {
+      throw new Error('檔案不是有效的 JSON 格式');
+    }
+    if (LWD.crypto.isEncryptedEnvelope(raw)) {
+      return { isEncrypted: true, envelope: raw };
+    }
+    return { isEncrypted: false, data: validatePlainData(raw) };
+  }
+
+  async function decryptEnvelopeToData(envelope, passphrase) {
+    var plain = await LWD.crypto.decryptJson(envelope, passphrase);
+    return validatePlainData(plain);
   }
 
   function init() {
@@ -341,6 +409,8 @@
     fetchFromGist: fetchFromGist,
     applyPulledData: applyPulledData,
     exportJsonBackup: exportJsonBackup,
-    parseImportedJson: parseImportedJson
+    exportEncryptedJsonBackup: exportEncryptedJsonBackup,
+    inspectImportedJson: inspectImportedJson,
+    decryptEnvelopeToData: decryptEnvelopeToData
   };
 })(window);
