@@ -8,7 +8,7 @@
   const LWD = (global.LWD = global.LWD || {});
   const DATA_KEY = 'lwd_app_data_v1';
   const SYNC_CONFIG_KEY = 'lwd_sync_config_v1';
-  const SCHEMA_VERSION = 1;
+  const SCHEMA_VERSION = 2;
 
   function createEmptyData() {
     return {
@@ -17,7 +17,8 @@
       tasks: [],
       records: [],
       habits: [],
-      notes: []
+      notes: [],
+      reminders: []
     };
   }
 
@@ -30,7 +31,13 @@
     var fourDaysAgo = u.addDays(today, -4);
     var tomorrow = u.addDays(today, 1);
     var inThreeDays = u.addDays(today, 3);
+    var inFiveDays = u.addDays(today, 5);
+    var inElevenDays = u.addDays(today, 11);
+    var inTwentySixDays = u.addDays(today, 26);
     var nowIso = new Date().toISOString();
+
+    // Generate realistic recent habit history so the Activity Heatmap shines on first load
+    var histDays = [-18, -16, -15, -13, -12, -11, -9, -8, -7, -6, -5].map(function (d) { return u.addDays(today, d); });
 
     return {
       schemaVersion: SCHEMA_VERSION,
@@ -45,6 +52,11 @@
           status: 'in_progress',
           dueDate: today,
           tags: ['Q4', '數據'],
+          subtasks: [
+            { id: u.uid('sub'), title: '拉取 Q4 留存率與轉化漏斗數據', done: true },
+            { id: u.uid('sub'), title: '整理 3 個關鍵 A/B 實驗結論圖表', done: true },
+            { id: u.uid('sub'), title: '完成結尾 Q1 行動方案投影片並排練', done: false }
+          ],
           createdAt: nowIso,
           updatedAt: nowIso,
           completedAt: null
@@ -58,6 +70,10 @@
           status: 'todo',
           dueDate: tomorrow,
           tags: ['後端', 'Review'],
+          subtasks: [
+            { id: u.uid('sub'), title: '檢查快取過期與併發重建邏輯', done: false },
+            { id: u.uid('sub'), title: '確認 401/403 錯誤回應格式一致', done: false }
+          ],
           createdAt: nowIso,
           updatedAt: nowIso,
           completedAt: null
@@ -71,6 +87,7 @@
           status: 'todo',
           dueDate: inThreeDays,
           tags: ['健康'],
+          subtasks: [],
           createdAt: nowIso,
           updatedAt: nowIso,
           completedAt: null
@@ -84,6 +101,10 @@
           status: 'done',
           dueDate: yesterday,
           tags: ['前端', '效能'],
+          subtasks: [
+            { id: u.uid('sub'), title: '實作 IntersectionObserver 封裝', done: true },
+            { id: u.uid('sub'), title: '補齊 Safari 舊版相容性測試', done: true }
+          ],
           createdAt: nowIso,
           updatedAt: nowIso,
           completedAt: today + 'T09:30:00.000Z'
@@ -97,6 +118,7 @@
           status: 'todo',
           dueDate: '',
           tags: ['日常'],
+          subtasks: [],
           createdAt: nowIso,
           updatedAt: nowIso,
           completedAt: null
@@ -138,7 +160,7 @@
           name: '深度閱讀 30 分鐘',
           category: '學習',
           color: '#2563eb',
-          completions: [fourDaysAgo, threeDaysAgo, twoDaysAgo, yesterday, today],
+          completions: histDays.filter(function (_, i) { return i % 2 === 0 || i > 6; }).concat([fourDaysAgo, threeDaysAgo, twoDaysAgo, yesterday, today]),
           createdAt: nowIso
         },
         {
@@ -146,7 +168,7 @@
           name: '核心訓練或慢跑 25 分鐘',
           category: '健康',
           color: '#059669',
-          completions: [threeDaysAgo, twoDaysAgo, yesterday],
+          completions: histDays.filter(function (_, i) { return i % 3 !== 0; }).concat([threeDaysAgo, twoDaysAgo, yesterday]),
           createdAt: nowIso
         },
         {
@@ -154,7 +176,7 @@
           name: '下班前撰寫 Daily Log',
           category: '工作',
           color: '#d97706',
-          completions: [twoDaysAgo, yesterday, today],
+          completions: histDays.slice(3).concat([twoDaysAgo, yesterday, today]),
           createdAt: nowIso
         },
         {
@@ -162,7 +184,7 @@
           name: '睡前 1 小時遠離螢幕',
           category: '生活',
           color: '#475569',
-          completions: [fourDaysAgo, twoDaysAgo, yesterday],
+          completions: histDays.filter(function (_, i) { return i % 2 === 1; }).concat([fourDaysAgo, twoDaysAgo, yesterday]),
           createdAt: nowIso
         }
       ],
@@ -197,21 +219,68 @@
           createdAt: nowIso,
           updatedAt: nowIso
         }
+      ],
+      reminders: [
+        {
+          id: u.uid('rem'),
+          type: 'subscription',
+          title: 'ChatGPT Plus / AI 工具訂閱',
+          category: 'AI 工具',
+          date: inFiveDays,
+          cycle: 'monthly',
+          amount: 20,
+          currency: 'USD',
+          remindDays: 7,
+          notes: '到期前評估本月使用頻率，確認是否續訂或切換方案。',
+          url: '',
+          createdAt: nowIso,
+          updatedAt: nowIso
+        },
+        {
+          id: u.uid('rem'),
+          type: 'subscription',
+          title: 'iCloud+ 200GB 雲端空間',
+          category: '雲端服務',
+          date: inElevenDays,
+          cycle: 'monthly',
+          amount: 90,
+          currency: 'TWD',
+          remindDays: 7,
+          notes: '家庭共享方案自動扣款。',
+          url: '',
+          createdAt: nowIso,
+          updatedAt: nowIso
+        },
+        {
+          id: u.uid('rem'),
+          type: 'milestone',
+          title: '個人年度績效自評截止',
+          category: '工作里程碑',
+          date: inTwentySixDays,
+          cycle: 'yearly',
+          amount: 0,
+          currency: 'TWD',
+          remindDays: 14,
+          notes: '記得從「工作 Record」匯出本年度 Brag Doc 量化成果清單！',
+          url: '',
+          createdAt: nowIso,
+          updatedAt: nowIso
+        }
       ]
     };
   }
 
-  function normalizeData(raw) {
-    var base = createEmptyData();
-    if (!raw || typeof raw !== 'object') return base;
-    return {
-      schemaVersion: SCHEMA_VERSION,
-      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
-      tasks: Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask) : [],
-      records: Array.isArray(raw.records) ? raw.records.map(normalizeRecord) : [],
-      habits: Array.isArray(raw.habits) ? raw.habits.map(normalizeHabit) : [],
-      notes: Array.isArray(raw.notes) ? raw.notes.map(normalizeNote) : []
-    };
+  function normalizeSubtasks(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter(function (s) { return s && String(s.title || '').trim(); })
+      .map(function (s) {
+        return {
+          id: s.id || LWD.utils.uid('sub'),
+          title: String(s.title).trim(),
+          done: Boolean(s.done)
+        };
+      });
   }
 
   function normalizeTask(t) {
@@ -225,6 +294,7 @@
       status: ['todo', 'in_progress', 'done'].indexOf(t.status) >= 0 ? t.status : 'todo',
       dueDate: typeof t.dueDate === 'string' ? t.dueDate : '',
       tags: LWD.utils.parseTags(t.tags),
+      subtasks: normalizeSubtasks(t.subtasks),
       createdAt: t.createdAt || nowIso,
       updatedAt: t.updatedAt || nowIso,
       completedAt: t.completedAt || null
@@ -282,6 +352,46 @@
       convertedTaskId: n.convertedTaskId || null,
       createdAt: n.createdAt || nowIso,
       updatedAt: n.updatedAt || nowIso
+    };
+  }
+
+  function normalizeReminder(r) {
+    var nowIso = new Date().toISOString();
+    var type = r.type === 'milestone' ? 'milestone' : 'subscription';
+    var validCycles = type === 'subscription' ? ['weekly', 'monthly', 'quarterly', 'yearly'] : ['once', 'yearly'];
+    var defaultCycle = type === 'subscription' ? 'monthly' : 'yearly';
+    var cycle = validCycles.indexOf(r.cycle) >= 0 ? r.cycle : defaultCycle;
+    var amt = parseFloat(r.amount);
+    var remindDays = parseInt(r.remindDays, 10);
+
+    return {
+      id: r.id || LWD.utils.uid('rem'),
+      type: type,
+      title: String(r.title || (type === 'subscription' ? '未命名訂閱' : '未命名重要日期')),
+      category: String(r.category || (type === 'subscription' ? '軟體服務' : '生活紀念')),
+      date: typeof r.date === 'string' && r.date ? r.date : LWD.utils.todayStr(),
+      cycle: cycle,
+      amount: isNaN(amt) || amt < 0 ? 0 : amt,
+      currency: String(r.currency || 'TWD'),
+      remindDays: isNaN(remindDays) || remindDays < 0 ? (type === 'subscription' ? 7 : 14) : remindDays,
+      notes: String(r.notes || ''),
+      url: String(r.url || ''),
+      createdAt: r.createdAt || nowIso,
+      updatedAt: r.updatedAt || nowIso
+    };
+  }
+
+  function normalizeData(raw) {
+    var base = createEmptyData();
+    if (!raw || typeof raw !== 'object') return base;
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+      tasks: Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask) : [],
+      records: Array.isArray(raw.records) ? raw.records.map(normalizeRecord) : [],
+      habits: Array.isArray(raw.habits) ? raw.habits.map(normalizeHabit) : [],
+      notes: Array.isArray(raw.notes) ? raw.notes.map(normalizeNote) : [],
+      reminders: Array.isArray(raw.reminders) ? raw.reminders.map(normalizeReminder) : []
     };
   }
 
@@ -379,7 +489,7 @@
     } catch (e) {}
   }
 
-  // ---- Task Operations ----
+  // ---- Task & Subtask Operations ----
   function addTask(input) {
     var nowIso = new Date().toISOString();
     var status = input.status || 'todo';
@@ -392,6 +502,7 @@
       status: status,
       dueDate: input.dueDate || '',
       tags: input.tags || [],
+      subtasks: input.subtasks || [],
       createdAt: nowIso,
       updatedAt: nowIso,
       completedAt: status === 'done' ? nowIso : null
@@ -433,6 +544,34 @@
   function deleteTask(id) {
     state.tasks = state.tasks.filter(function (t) { return t.id !== id; });
     commit();
+  }
+
+  function addSubtask(taskId, title) {
+    var task = state.tasks.find(function (t) { return t.id === taskId; });
+    var clean = String(title || '').trim();
+    if (!task || !clean) return null;
+    var nextSubs = (task.subtasks || []).concat([{
+      id: LWD.utils.uid('sub'),
+      title: clean,
+      done: false
+    }]);
+    return updateTask(taskId, { subtasks: nextSubs });
+  }
+
+  function toggleSubtask(taskId, subtaskId) {
+    var task = state.tasks.find(function (t) { return t.id === taskId; });
+    if (!task) return null;
+    var nextSubs = (task.subtasks || []).map(function (s) {
+      return s.id === subtaskId ? Object.assign({}, s, { done: !s.done }) : s;
+    });
+    return updateTask(taskId, { subtasks: nextSubs });
+  }
+
+  function deleteSubtask(taskId, subtaskId) {
+    var task = state.tasks.find(function (t) { return t.id === taskId; });
+    if (!task) return null;
+    var nextSubs = (task.subtasks || []).filter(function (s) { return s.id !== subtaskId; });
+    return updateTask(taskId, { subtasks: nextSubs });
   }
 
   // ---- Work Record Operations ----
@@ -519,7 +658,6 @@
     var today = u.todayStr();
     var yesterday = u.addDays(today, -1);
 
-    // Current Streak: count back from today if done today, else from yesterday
     var currentStreak = 0;
     var cursor = set.has(today) ? today : (set.has(yesterday) ? yesterday : null);
     while (cursor && set.has(cursor)) {
@@ -527,7 +665,6 @@
       cursor = u.addDays(cursor, -1);
     }
 
-    // Best Streak: longest consecutive calendar-day run across all recorded dates
     var sorted = Array.from(set).sort();
     var bestStreak = 0;
     var run = 0;
@@ -543,7 +680,6 @@
       prevIdx = dayIdx;
     }
 
-    // Rolling 7 days completion count
     var last7Count = 0;
     for (var d = 0; d < 7; d++) {
       if (set.has(u.addDays(today, -d))) last7Count++;
@@ -621,6 +757,120 @@
     return task;
   }
 
+  // ---- Reminder (Subscriptions & Milestone Countdowns) Operations ----
+  function addMonthsSafe(dateStr, monthsToAdd) {
+    var d = LWD.utils.parseDateStr(dateStr);
+    if (!d) return LWD.utils.todayStr();
+    var origDay = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + monthsToAdd);
+    var maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(origDay, maxDay));
+    return LWD.utils.formatDateStr(d);
+  }
+
+  function getReminderMeta(r) {
+    var u = LWD.utils;
+    var today = u.todayStr();
+    var effectiveDate = r.date;
+
+    // For yearly recurring milestones whose original date is in the past, project next annual occurrence
+    if (r.type === 'milestone' && r.cycle === 'yearly' && effectiveDate && effectiveDate < today) {
+      var orig = u.parseDateStr(effectiveDate);
+      var now = u.parseDateStr(today);
+      if (orig && now) {
+        var nextYear = now.getFullYear();
+        var candidate = new Date(nextYear, orig.getMonth(), Math.min(orig.getDate(), new Date(nextYear, orig.getMonth() + 1, 0).getDate()));
+        if (u.formatDateStr(candidate) < today) {
+          nextYear += 1;
+          candidate = new Date(nextYear, orig.getMonth(), Math.min(orig.getDate(), new Date(nextYear, orig.getMonth() + 1, 0).getDate()));
+        }
+        effectiveDate = u.formatDateStr(candidate);
+      }
+    }
+
+    var daysUntil = u.diffDays(today, effectiveDate);
+    var isPast = daysUntil < 0;
+    var isToday = daysUntil === 0;
+    var isWithinAlert = !isPast && daysUntil <= (r.remindDays || 7);
+
+    var countdownLabel;
+    var badgeCls;
+    if (isPast) {
+      countdownLabel = r.type === 'subscription' ? ('已過期 ' + Math.abs(daysUntil) + ' 天') : ('已過 ' + Math.abs(daysUntil) + ' 天');
+      badgeCls = 'badge-rose';
+    } else if (isToday) {
+      countdownLabel = r.type === 'subscription' ? '今天扣款' : '就是今天！';
+      badgeCls = 'badge-rose';
+    } else if (daysUntil === 1) {
+      countdownLabel = r.type === 'subscription' ? '明天扣款' : '就是明天';
+      badgeCls = 'badge-amber';
+    } else if (daysUntil <= (r.remindDays || 7)) {
+      countdownLabel = '還有 ' + daysUntil + ' 天';
+      badgeCls = 'badge-amber';
+    } else {
+      countdownLabel = '還有 ' + daysUntil + ' 天';
+      badgeCls = 'badge-neutral';
+    }
+
+    var monthlyAmount = 0;
+    if (r.type === 'subscription' && r.amount > 0) {
+      if (r.cycle === 'weekly') monthlyAmount = (r.amount * 52) / 12;
+      else if (r.cycle === 'monthly') monthlyAmount = r.amount;
+      else if (r.cycle === 'quarterly') monthlyAmount = r.amount / 3;
+      else if (r.cycle === 'yearly') monthlyAmount = r.amount / 12;
+    }
+
+    return {
+      effectiveDate: effectiveDate,
+      daysUntil: daysUntil,
+      isPast: isPast,
+      isToday: isToday,
+      isWithinAlert: isWithinAlert || isPast,
+      countdownLabel: countdownLabel,
+      badgeCls: badgeCls,
+      monthlyAmount: monthlyAmount
+    };
+  }
+
+  function addReminder(input) {
+    var nowIso = new Date().toISOString();
+    var rem = normalizeReminder(Object.assign({}, input, {
+      id: LWD.utils.uid('rem'),
+      createdAt: nowIso,
+      updatedAt: nowIso
+    }));
+    state.reminders.unshift(rem);
+    commit();
+    return rem;
+  }
+
+  function updateReminder(id, patch) {
+    var idx = state.reminders.findIndex(function (r) { return r.id === id; });
+    if (idx === -1) return null;
+    state.reminders[idx] = normalizeReminder(Object.assign({}, state.reminders[idx], patch, {
+      updatedAt: new Date().toISOString()
+    }));
+    commit();
+    return state.reminders[idx];
+  }
+
+  function deleteReminder(id) {
+    state.reminders = state.reminders.filter(function (r) { return r.id !== id; });
+    commit();
+  }
+
+  function advanceSubscriptionDate(id) {
+    var rem = state.reminders.find(function (r) { return r.id === id; });
+    if (!rem || rem.type !== 'subscription') return null;
+    var nextDate;
+    if (rem.cycle === 'weekly') nextDate = LWD.utils.addDays(rem.date, 7);
+    else if (rem.cycle === 'monthly') nextDate = addMonthsSafe(rem.date, 1);
+    else if (rem.cycle === 'quarterly') nextDate = addMonthsSafe(rem.date, 3);
+    else nextDate = addMonthsSafe(rem.date, 12);
+    return updateReminder(id, { date: nextDate });
+  }
+
   // ---- Bulk / Backup Operations ----
   function exportPayload() {
     var s = getState();
@@ -631,7 +881,8 @@
       tasks: s.tasks,
       records: s.records,
       habits: s.habits,
-      notes: s.notes
+      notes: s.notes,
+      reminders: s.reminders
     };
   }
 
@@ -664,6 +915,9 @@
     updateTask: updateTask,
     toggleTaskDone: toggleTaskDone,
     deleteTask: deleteTask,
+    addSubtask: addSubtask,
+    toggleSubtask: toggleSubtask,
+    deleteSubtask: deleteSubtask,
     addRecord: addRecord,
     updateRecord: updateRecord,
     deleteRecord: deleteRecord,
@@ -677,6 +931,11 @@
     toggleNotePin: toggleNotePin,
     deleteNote: deleteNote,
     convertNoteToTask: convertNoteToTask,
+    addReminder: addReminder,
+    updateReminder: updateReminder,
+    deleteReminder: deleteReminder,
+    advanceSubscriptionDate: advanceSubscriptionDate,
+    getReminderMeta: getReminderMeta,
     exportPayload: exportPayload,
     replaceData: replaceData,
     clearAllData: clearAllData,

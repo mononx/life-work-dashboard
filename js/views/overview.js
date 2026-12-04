@@ -29,9 +29,14 @@
     var monthBragCount = monthRecords.filter(function (r) { return r.mode === 'brag'; }).length;
     var monthDailyCount = monthRecords.filter(function (r) { return r.mode === 'daily'; }).length;
 
-    var pinnedNotes = state.notes.filter(function (n) { return n.pinned; });
+    // Reminders / Subscriptions upcoming alerts
+    var reminderItems = (state.reminders || [])
+      .map(function (r) { return { reminder: r, meta: store.getReminderMeta(r) }; })
+      .sort(function (a, b) { return a.meta.daysUntil - b.meta.daysUntil; });
+    var alertReminders = reminderItems.filter(function (x) { return x.meta.isWithinAlert; });
+    var upcomingPreview = (alertReminders.length > 0 ? alertReminders : reminderItems).slice(0, 4);
 
-    // Focus tasks: overdue -> due today -> high priority -> in_progress (max 6)
+    // Focus tasks
     var prioRank = { high: 0, medium: 1, low: 2 };
     var focusTasks = activeTasks
       .slice()
@@ -82,10 +87,10 @@
           '<span class="metric-value">' + monthRecords.length + '</span>' +
           '<span class="metric-sub">日誌 ' + monthDailyCount + ' 篇・里程碑 ' + monthBragCount + ' 項</span>' +
         '</button>' +
-        '<button type="button" class="metric-card" data-nav="notes">' +
-          '<span class="metric-label"><span>靈感收集箱</span>' + u.icon('lightbulb', 15) + '</span>' +
-          '<span class="metric-value">' + state.notes.length + '</span>' +
-          '<span class="metric-sub">' + pinnedNotes.length + ' 則已置頂</span>' +
+        '<button type="button" class="metric-card" data-nav="reminders">' +
+          '<span class="metric-label"><span>訂閱與倒數提醒</span>' + u.icon('bell', 15) + '</span>' +
+          '<span class="metric-value" ' + (alertReminders.length > 0 ? 'style="color:var(--accent-amber);"' : '') + '>' + alertReminders.length + '</span>' +
+          '<span class="metric-sub">' + (alertReminders.length > 0 ? '項即將到期提醒' : '共追蹤 ' + reminderItems.length + ' 個項目') + '</span>' +
         '</button>' +
       '</section>' +
 
@@ -95,7 +100,7 @@
           '<section class="surface-panel">' +
             '<div class="panel-header">' +
               '<h2 class="panel-title">焦點待辦任務</h2>' +
-              '<button type="button" class="btn btn-ghost btn-sm" data-nav="tasks">全部任務 ' + u.icon('arrow-right', 13) + '</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-nav="tasks">任務與看板 ' + u.icon('arrow-right', 13) + '</button>' +
             '</div>' +
             '<div style="padding:10px 14px;border-bottom:1px solid var(--border-subtle);display:flex;gap:8px;align-items:center;">' +
               '<input type="text" class="input" id="ov-quick-task-input" placeholder="快速新增一筆待辦任務，按 Enter 儲存..." style="height:32px;font-size:13px;">' +
@@ -111,6 +116,8 @@
                 : '<div class="task-list">' + focusTasks.map(function (t) {
                     var due = u.formatDueInfo(t.dueDate, false);
                     var prioText = t.priority === 'high' ? '高' : (t.priority === 'medium' ? '中' : '低');
+                    var subs = Array.isArray(t.subtasks) ? t.subtasks : [];
+                    var subDone = subs.filter(function (s) { return s.done; }).length;
                     return (
                       '<div class="task-row">' +
                         '<button type="button" class="task-check-btn ' + (t.status === 'in_progress' ? 'in-progress' : '') + '" data-ov-toggle-task="' + u.escapeHtml(t.id) + '" title="標記為已完成" aria-label="切換任務狀態">' +
@@ -125,6 +132,7 @@
                             '<span class="badge badge-neutral"><span class="priority-dot priority-' + t.priority + '"></span>' + prioText + '</span>' +
                             (t.status === 'in_progress' ? '<span class="badge badge-amber">進行中</span>' : '') +
                             (due ? '<span class="badge ' + due.cls + '">' + u.escapeHtml(due.text) + '</span>' : '') +
+                            (subs.length > 0 ? '<span class="badge badge-neutral tabular">' + u.icon('list-checks', 11) + ' ' + subDone + '/' + subs.length + '</span>' : '') +
                           '</div>' +
                         '</div>' +
                       '</div>'
@@ -164,6 +172,31 @@
         '</div>' +
 
         '<div class="overview-col">' +
+          // Upcoming Subscriptions & Countdown Alerts Panel
+          '<section class="surface-panel">' +
+            '<div class="panel-header">' +
+              '<h2 class="panel-title">' + u.icon('bell', 14) + ' ' + (alertReminders.length > 0 ? '即將到期提醒' : '訂閱與倒數日程') + '</h2>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-nav="reminders">全部管理 ' + u.icon('arrow-right', 13) + '</button>' +
+            '</div>' +
+            '<div class="panel-body-flush">' +
+              (upcomingPreview.length === 0
+                ? '<div class="empty-state" style="padding:22px 16px;"><p class="empty-state-desc" style="margin:0;">尚未設定訂閱續費或重要倒數日期</p></div>'
+                : upcomingPreview.map(function (x) {
+                    var r = x.reminder;
+                    var m = x.meta;
+                    return (
+                      '<div class="habit-today-row" style="cursor:pointer;" data-nav="reminders">' +
+                        '<div style="min-width:0;">' +
+                          '<div class="habit-name-text" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + u.escapeHtml(r.title) + '</div>' +
+                          '<div class="habit-cat-text mono">' + u.escapeHtml(m.effectiveDate) + (r.type === 'subscription' && r.amount > 0 ? '・' + u.escapeHtml(r.currency) + ' ' + Number(r.amount).toLocaleString() : '・' + u.escapeHtml(r.category)) + '</div>' +
+                        '</div>' +
+                        '<span class="badge ' + m.badgeCls + ' tabular">' + u.escapeHtml(m.countdownLabel) + '</span>' +
+                      '</div>'
+                    );
+                  }).join('')) +
+            '</div>' +
+          '</section>' +
+
           // Today's Habit Check-in Panel
           '<section class="surface-panel">' +
             '<div class="panel-header">' +
@@ -225,7 +258,20 @@
             '</div>' +
           '</section>' +
         '</div>' +
-      '</div>';
+      '</div>' +
+
+      '<div id="ov-heatmap-mount" style="margin-top:20px;"></div>';
+
+    // Render compact 6-month Activity Heatmap on Overview
+    var ovHm = container.querySelector('#ov-heatmap-mount');
+    if (ovHm && LWD.heatmap) {
+      LWD.heatmap.render(ovHm, {
+        months: 6,
+        source: 'all',
+        title: '近期活躍熱力圖',
+        showControls: true
+      });
+    }
 
     // Bind events
     container.querySelectorAll('[data-nav]').forEach(function (el) {

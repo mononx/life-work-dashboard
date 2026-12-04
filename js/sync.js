@@ -316,8 +316,8 @@
     if (!raw || typeof raw !== 'object') {
       throw new Error('JSON 根結構無效');
     }
-    if (!Array.isArray(raw.tasks) && !Array.isArray(raw.records) && !Array.isArray(raw.habits) && !Array.isArray(raw.notes)) {
-      throw new Error('找不到 Life & Work Dashboard 的資料欄位（tasks / records / habits / notes）');
+    if (!Array.isArray(raw.tasks) && !Array.isArray(raw.records) && !Array.isArray(raw.habits) && !Array.isArray(raw.notes) && !Array.isArray(raw.reminders)) {
+      throw new Error('找不到 Life & Work Dashboard 的資料欄位（tasks / records / habits / notes / reminders）');
     }
     return LWD.store.normalizeData(raw);
   }

@@ -1,0 +1,18 @@
+{
+  "name": "Life & Work Dashboard",
+  "short_name": "Life & Work",
+  "description": "現代極簡個人生活與工作管理儀表板，支援待辦看板、工作 Record、習慣追蹤熱力圖、靈感收集箱與訂閱倒數提醒。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#18181b",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

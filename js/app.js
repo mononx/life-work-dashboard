@@ -13,7 +13,8 @@
     tasks: { title: '待辦任務', view: function () { return LWD.views.tasks; } },
     records: { title: '工作 Record', view: function () { return LWD.views.records; } },
     habits: { title: '習慣追蹤', view: function () { return LWD.views.habits; } },
-    notes: { title: '靈感收集箱', view: function () { return LWD.views.notes; } }
+    notes: { title: '靈感收集箱', view: function () { return LWD.views.notes; } },
+    reminders: { title: '訂閱與倒數', view: function () { return LWD.views.reminders; } }
   };
 
   var currentRoute = 'overview';
@@ -70,16 +71,24 @@
     var doneHabitsToday = state.habits.filter(function (h) {
       return LWD.store.getHabitStats(h).doneToday;
     }).length;
+    var alertReminders = (state.reminders || []).filter(function (r) {
+      return LWD.store.getReminderMeta(r).isWithinAlert;
+    }).length;
 
     var bTasks = document.getElementById('badge-tasks');
     var bRecords = document.getElementById('badge-records');
     var bHabits = document.getElementById('badge-habits');
     var bNotes = document.getElementById('badge-notes');
+    var bReminders = document.getElementById('badge-reminders');
 
     if (bTasks) bTasks.textContent = String(openTasks);
     if (bRecords) bRecords.textContent = String(state.records.length);
     if (bHabits) bHabits.textContent = doneHabitsToday + '/' + state.habits.length;
     if (bNotes) bNotes.textContent = String(state.notes.length);
+    if (bReminders) {
+      bReminders.textContent = alertReminders > 0 ? (alertReminders + '!') : String((state.reminders || []).length);
+      bReminders.classList.toggle('badge-alert-pill', alertReminders > 0);
+    }
   }
 
   function updateSyncIndicator(syncInfo) {

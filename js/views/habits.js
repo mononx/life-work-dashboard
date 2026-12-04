@@ -226,7 +226,20 @@
                 }).join('') +
               '</tbody>' +
             '</table>' +
-          '</div>');
+          '</div>') +
+      '<div id="habits-heatmap-mount" style="margin-top:22px;"></div>';
+
+    // Render GitHub-style Annual Activity Heatmap
+    var hmMount = container.querySelector('#habits-heatmap-mount');
+    if (hmMount && LWD.heatmap) {
+      var isNarrow = window.innerWidth <= 640;
+      LWD.heatmap.render(hmMount, {
+        months: isNarrow ? 6 : 12,
+        source: 'all',
+        title: '年度活躍熱力圖（習慣・任務・工作 Record）',
+        showControls: true
+      });
+    }
 
     // Bind events
     container.querySelector('#habit-new-btn').addEventListener('click', function () {

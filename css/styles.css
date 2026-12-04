@@ -1809,6 +1809,446 @@ a {
 }
 
 /* ==========================================================================
+   Subtasks Checklist & Progress Bar
+   ========================================================================== */
+
+.nav-badge.badge-alert-pill {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.subtask-progress-row {
+  margin-top: 7px;
+}
+
+.subtask-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  transition: all var(--duration-fast) var(--ease);
+}
+
+.subtask-toggle-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.subtask-mini-bar {
+  width: 52px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-default);
+  overflow: hidden;
+  display: inline-block;
+}
+
+.subtask-mini-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent-green);
+  border-radius: 999px;
+  transition: width var(--duration-base) var(--ease);
+}
+
+.subtask-chevron {
+  display: inline-flex;
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.subtask-chevron.open {
+  transform: rotate(180deg);
+}
+
+.subtask-inline-panel {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subtask-inline-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subtask-inline-add {
+  margin-top: 2px;
+}
+
+.subtask-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subtask-edit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.is-done-text {
+  text-decoration: line-through;
+  color: var(--text-tertiary);
+}
+
+/* ==========================================================================
+   Kanban Board View (Desktop Drag-and-Drop + Mobile Snap-Scroll)
+   ========================================================================== */
+
+.kanban-hint {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  margin-bottom: 10px;
+}
+
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.kanban-col {
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  min-height: 280px;
+  transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+}
+
+.kanban-col.drag-over {
+  border-color: var(--accent-blue);
+  background: var(--accent-blue-soft);
+}
+
+.kanban-col-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.kanban-col-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.kanban-col-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.kanban-col-dot.status-todo { background: var(--accent-slate); }
+.kanban-col-dot.status-in-progress { background: var(--accent-amber); }
+.kanban-col-dot.status-done { background: var(--accent-green); }
+
+.kanban-col-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.kanban-empty {
+  text-align: center;
+  padding: 28px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.kanban-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+  box-shadow: var(--shadow-xs);
+  cursor: grab;
+  transition: border-color var(--duration-fast) var(--ease), opacity var(--duration-fast) var(--ease), transform var(--duration-fast) var(--ease);
+}
+
+.kanban-card:hover {
+  border-color: var(--border-strong);
+}
+
+.kanban-card:active {
+  cursor: grabbing;
+}
+
+.kanban-card.is-dragging {
+  opacity: 0.45;
+  transform: scale(0.98);
+}
+
+.kanban-card.is-done {
+  opacity: 0.7;
+}
+
+.kanban-card.is-done .kanban-card-title {
+  text-decoration: line-through;
+  color: var(--text-tertiary);
+}
+
+.kanban-card-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+}
+
+.kanban-card-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.kanban-card-footer {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ==========================================================================
+   GitHub-Style Annual Activity Heatmap
+   ========================================================================== */
+
+.heatmap-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.heatmap-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 6px;
+}
+
+.heatmap-inner {
+  display: inline-block;
+  min-width: 100%;
+}
+
+.heatmap-months {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 5px;
+  align-items: center;
+}
+
+.heatmap-month-label {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.heatmap-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.heatmap-weekdays {
+  width: 24px;
+  display: grid;
+  grid-template-rows: repeat(7, 13px);
+  gap: 3px;
+  font-size: 10px;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.heatmap-weekdays span {
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.heatmap-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 13px);
+  grid-auto-flow: column;
+  gap: 3px;
+}
+
+.hm-cell {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  display: inline-block;
+  padding: 0;
+  border: 1px solid transparent;
+  transition: transform 100ms var(--ease), border-color 100ms var(--ease);
+}
+
+button.hm-cell:hover,
+button.hm-cell.hm-selected {
+  transform: scale(1.22);
+  border-color: var(--text-primary);
+  z-index: 2;
+}
+
+.hm-cell.hm-today {
+  box-shadow: 0 0 0 1.5px var(--text-primary);
+}
+
+.hm-cell.hm-future {
+  background: transparent;
+  pointer-events: none;
+}
+
+/* Light theme GitHub emerald scale */
+.hm-lvl-0 { background: #ebedf0; }
+.hm-lvl-1 { background: #a7f3d0; }
+.hm-lvl-2 { background: #34d399; }
+.hm-lvl-3 { background: #059669; }
+.hm-lvl-4 { background: #065f46; }
+
+/* Dark theme GitHub emerald scale */
+[data-theme="dark"] .hm-lvl-0 { background: #222229; }
+[data-theme="dark"] .hm-lvl-1 { background: #064e3b; }
+[data-theme="dark"] .hm-lvl-2 { background: #047857; }
+[data-theme="dark"] .hm-lvl-3 { background: #10b981; }
+[data-theme="dark"] .hm-lvl-4 { background: #34d399; }
+
+.heatmap-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.heatmap-detail-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+
+.heatmap-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+/* ==========================================================================
+   Subscriptions & Milestone Countdowns View
+   ========================================================================== */
+
+.reminders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.reminder-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.reminder-card:hover {
+  border-color: var(--border-strong);
+}
+
+.reminder-card.is-alert {
+  background: var(--bg-subtle);
+  border-color: var(--border-default);
+}
+
+.reminder-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reminder-card-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.reminder-card-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reminder-price {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.reminder-card-notes {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  flex: 1;
+}
+
+.reminder-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ==========================================================================
    Responsive Design (Tablet & Mobile Drawer)
    ========================================================================== */
 
@@ -1903,6 +2343,22 @@ a {
   .record-sections {
     grid-template-columns: 1fr;
   }
+
+  /* Mobile-friendly horizontal snap-scroll Kanban board */
+  .kanban-board {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px;
+    padding-bottom: 8px;
+  }
+
+  .kanban-col {
+    flex: 0 0 84%;
+    max-width: 340px;
+    scroll-snap-align: start;
+  }
 }
 
 @media (max-width: 600px) {
@@ -1916,6 +2372,11 @@ a {
 
   .form-row,
   .form-row-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .reminders-grid,
+  .notes-grid {
     grid-template-columns: 1fr;
   }
 
@@ -1936,3 +2397,4 @@ a {
     max-width: none;
   }
 }
+

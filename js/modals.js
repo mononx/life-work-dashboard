@@ -297,7 +297,7 @@
         '<div class="sync-section">' +
           '<div class="sync-section-title">' +
             '<span>本機資料與 JSON 備份還原</span>' +
-            '<span class="form-hint tabular">任務 ' + state.tasks.length + '・Record ' + state.records.length + '・習慣 ' + state.habits.length + '・筆記 ' + state.notes.length + '</span>' +
+            '<span class="form-hint tabular">任務 ' + state.tasks.length + '・Record ' + state.records.length + '・習慣 ' + state.habits.length + '・筆記 ' + state.notes.length + '・提醒 ' + (state.reminders || []).length + '</span>' +
           '</div>' +
           '<div class="sync-actions-grid">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="backup-export-btn">' + u.icon('download', 14) + ' 匯出 JSON 備份</button>' +
@@ -425,7 +425,8 @@
                 '• 待辦任務：<strong>' + d.tasks.length + '</strong> 筆<br>' +
                 '• 工作 Record：<strong>' + d.records.length + '</strong> 篇<br>' +
                 '• 習慣追蹤：<strong>' + d.habits.length + '</strong> 項<br>' +
-                '• 靈感筆記：<strong>' + d.notes.length + '</strong> 則<br><br>' +
+                '• 靈感筆記：<strong>' + d.notes.length + '</strong> 則<br>' +
+                '• 訂閱與倒數：<strong>' + (d.reminders || []).length + '</strong> 項<br><br>' +
                 '確定要使用此雲端備份覆蓋目前瀏覽器本機資料嗎？',
               confirmText: '確認拉取並覆蓋'
             });
@@ -478,7 +479,8 @@
                   '• 待辦任務：<strong>' + parsed.tasks.length + '</strong> 筆<br>' +
                   '• 工作 Record：<strong>' + parsed.records.length + '</strong> 篇<br>' +
                   '• 習慣追蹤：<strong>' + parsed.habits.length + '</strong> 項<br>' +
-                  '• 靈感筆記：<strong>' + parsed.notes.length + '</strong> 則<br><br>' +
+                  '• 靈感筆記：<strong>' + parsed.notes.length + '</strong> 則<br>' +
+                  '• 訂閱與倒數：<strong>' + (parsed.reminders || []).length + '</strong> 項<br><br>' +
                   '確定要以匯入資料覆蓋目前本機資料嗎？',
                 confirmText: '確認匯入'
               });
