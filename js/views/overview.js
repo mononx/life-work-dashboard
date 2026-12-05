@@ -118,6 +118,7 @@
                     var prioText = t.priority === 'high' ? '高' : (t.priority === 'medium' ? '中' : '低');
                     var subs = Array.isArray(t.subtasks) ? t.subtasks : [];
                     var subDone = subs.filter(function (s) { return s.done; }).length;
+                    var recurMap = { daily: '每日', weekly: '每週', monthly: '每月' };
                     return (
                       '<div class="task-row">' +
                         '<button type="button" class="task-check-btn ' + (t.status === 'in_progress' ? 'in-progress' : '') + '" data-ov-toggle-task="' + u.escapeHtml(t.id) + '" title="標記為已完成" aria-label="切換任務狀態">' +
@@ -132,12 +133,42 @@
                             '<span class="badge badge-neutral"><span class="priority-dot priority-' + t.priority + '"></span>' + prioText + '</span>' +
                             (t.status === 'in_progress' ? '<span class="badge badge-amber">進行中</span>' : '') +
                             (due ? '<span class="badge ' + due.cls + '">' + u.escapeHtml(due.text) + '</span>' : '') +
+                            (t.recurrence && t.recurrence !== 'none' ? '<span class="badge badge-blue">' + u.icon('repeat', 11) + ' ' + recurMap[t.recurrence] + '</span>' : '') +
                             (subs.length > 0 ? '<span class="badge badge-neutral tabular">' + u.icon('list-checks', 11) + ' ' + subDone + '/' + subs.length + '</span>' : '') +
                           '</div>' +
                         '</div>' +
                       '</div>'
                     );
                   }).join('') + '</div>') +
+            '</div>' +
+          '</section>' +
+
+          // Quarterly OKR Compact Panel
+          '<section class="surface-panel">' +
+            '<div class="panel-header">' +
+              '<h2 class="panel-title">' + u.icon('target', 14) + ' 季度目標 OKR 進度</h2>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-nav="okr">全部目標 ' + u.icon('arrow-right', 13) + '</button>' +
+            '</div>' +
+            '<div class="panel-body-flush">' +
+              ((state.objectives || []).length === 0
+                ? '<div class="empty-state" style="padding:24px 16px;"><p class="empty-state-desc" style="margin:0;">尚未建立季度目標 OKR</p></div>'
+                : (state.objectives || []).slice(0, 3).map(function (obj) {
+                    var pct = store.getObjectiveProgress(obj);
+                    return (
+                      '<div class="okr-mini-row" data-nav="okr">' +
+                        '<div class="okr-mini-top">' +
+                          '<div style="display:flex;align-items:center;gap:6px;min-width:0;">' +
+                            '<span class="badge ' + (obj.category === 'work' ? 'badge-blue' : 'badge-green') + '">' + (obj.category === 'work' ? '工作' : '生活') + '</span>' +
+                            '<span class="task-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + u.escapeHtml(obj.title) + '</span>' +
+                          '</div>' +
+                          '<span class="mono" style="font-size:12px;font-weight:600;color:var(--text-primary);flex-shrink:0;">' + pct + '%</span>' +
+                        '</div>' +
+                        '<div class="okr-progress-track" style="margin-top:7px;height:5px;">' +
+                          '<div class="okr-progress-fill" style="width:' + pct + '%;"></div>' +
+                        '</div>' +
+                      '</div>'
+                    );
+                  }).join('')) +
             '</div>' +
           '</section>' +
 
@@ -312,8 +343,10 @@
     container.querySelectorAll('[data-ov-toggle-task]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-ov-toggle-task');
+        var before = store.getState().tasks.find(function (x) { return x.id === id; });
+        var wasRecurUnspawned = before && before.status !== 'done' && before.recurrence !== 'none' && !before.recurrenceSpawned;
         store.toggleTaskDone(id);
-        u.toast('任務已完成', 'success');
+        if (!wasRecurUnspawned) u.toast('任務已完成', 'success');
       });
     });
 

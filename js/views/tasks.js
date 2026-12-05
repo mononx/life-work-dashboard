@@ -36,6 +36,7 @@
       priority: 'medium',
       status: defaultStatus || 'todo',
       dueDate: '',
+      recurrence: 'none',
       tags: [],
       subtasks: []
     };
@@ -82,13 +83,22 @@
               '</select>' +
             '</div>' +
           '</div>' +
-          '<div class="form-row" style="margin-bottom:14px;">' +
+          '<div class="form-row-3" style="margin-bottom:14px;">' +
             '<div class="form-group" style="margin:0;">' +
               '<label class="form-label" for="tf-due">截止日</label>' +
               '<input type="date" class="input" id="tf-due" value="' + u.escapeHtml(t.dueDate) + '">' +
             '</div>' +
             '<div class="form-group" style="margin:0;">' +
-              '<label class="form-label" for="tf-tags">標籤（逗號或空白分隔）</label>' +
+              '<label class="form-label" for="tf-recur">重複週期</label>' +
+              '<select class="select" id="tf-recur">' +
+                '<option value="none" ' + ((t.recurrence || 'none') === 'none' ? 'selected' : '') + '>不重複</option>' +
+                '<option value="daily" ' + (t.recurrence === 'daily' ? 'selected' : '') + '>每日重複</option>' +
+                '<option value="weekly" ' + (t.recurrence === 'weekly' ? 'selected' : '') + '>每週重複</option>' +
+                '<option value="monthly" ' + (t.recurrence === 'monthly' ? 'selected' : '') + '>每月重複</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="form-group" style="margin:0;">' +
+              '<label class="form-label" for="tf-tags">標籤（逗號分隔）</label>' +
               '<input type="text" class="input" id="tf-tags" placeholder="例如：Q4, 前端" value="' + u.escapeHtml((t.tags || []).join(', ')) + '">' +
             '</div>' +
           '</div>' +
@@ -178,6 +188,7 @@
             priority: root.querySelector('#tf-prio').value,
             status: root.querySelector('#tf-status').value,
             dueDate: root.querySelector('#tf-due').value,
+            recurrence: root.querySelector('#tf-recur').value,
             tags: u.parseTags(root.querySelector('#tf-tags').value),
             subtasks: draftSubtasks
           };
@@ -288,6 +299,7 @@
     }
 
     var prioLabel = { high: '高', medium: '中', low: '低' };
+    var recurLabel = { daily: '每日', weekly: '每週', monthly: '每月' };
 
     return (
       '<section class="surface-panel"><div class="task-list">' +
@@ -310,6 +322,7 @@
                 '<span class="badge ' + (t.category === 'work' ? 'badge-blue' : 'badge-green') + '">' + (t.category === 'work' ? '工作' : '生活') + '</span>' +
                 '<span class="badge badge-neutral"><span class="priority-dot priority-' + t.priority + '"></span>' + prioLabel[t.priority] + '優先</span>' +
                 (due ? '<span class="badge ' + due.cls + '">' + u.icon('calendar', 11) + ' ' + u.escapeHtml(due.text) + '</span>' : '') +
+                (t.recurrence && t.recurrence !== 'none' ? '<span class="badge badge-blue">' + u.icon('repeat', 11) + ' ' + recurLabel[t.recurrence] + '</span>' : '') +
                 (t.tags || []).map(function (tag) {
                   return '<span class="badge badge-neutral">#' + u.escapeHtml(tag) + '</span>';
                 }).join('') +
@@ -335,6 +348,7 @@
   function renderKanbanViewHtml(list) {
     var u = LWD.utils;
     var prioLabel = { high: '高', medium: '中', low: '低' };
+    var recurLabel = { daily: '每日', weekly: '每週', monthly: '每月' };
     var columns = [
       { key: 'todo', label: '待辦', dotCls: 'status-todo' },
       { key: 'in_progress', label: '進行中', dotCls: 'status-in-progress' },
@@ -374,7 +388,12 @@
                         '</div>' +
                         '<div class="kanban-card-title">' + u.escapeHtml(t.title) + '</div>' +
                         (t.description ? '<p class="task-desc" style="margin-top:4px;">' + u.escapeHtml(t.description) + '</p>' : '') +
-                        (due ? '<div style="margin-top:6px;"><span class="badge ' + due.cls + '">' + u.icon('calendar', 11) + ' ' + u.escapeHtml(due.text) + '</span></div>' : '') +
+                        ((due || (t.recurrence && t.recurrence !== 'none'))
+                          ? '<div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap;">' +
+                              (due ? '<span class="badge ' + due.cls + '">' + u.icon('calendar', 11) + ' ' + u.escapeHtml(due.text) + '</span>' : '') +
+                              (t.recurrence && t.recurrence !== 'none' ? '<span class="badge badge-blue">' + u.icon('repeat', 11) + ' ' + recurLabel[t.recurrence] + '</span>' : '') +
+                            '</div>'
+                          : '') +
                         renderSubtaskSummaryHtml(t) +
                         '<div class="kanban-card-footer">' +
                           '<select class="status-select-inline" style="width:100%;" data-status-task="' + u.escapeHtml(t.id) + '" aria-label="移動卡片狀態">' +
@@ -432,6 +451,12 @@
             '<option value="medium" selected>中優先</option>' +
             '<option value="low">低優先</option>' +
           '</select>' +
+          '<select class="select" id="tq-recur" aria-label="重複週期" title="重複週期">' +
+            '<option value="none">不重複</option>' +
+            '<option value="daily">每日</option>' +
+            '<option value="weekly">每週</option>' +
+            '<option value="monthly">每月</option>' +
+          '</select>' +
           '<input type="date" class="input" id="tq-due" aria-label="截止日" title="設定截止日">' +
           '<button type="submit" class="btn btn-primary btn-sm">' + u.icon('plus', 14) + ' 加入</button>' +
         '</div>' +
@@ -486,8 +511,10 @@
       contentMount.querySelectorAll('[data-toggle-task]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var id = btn.getAttribute('data-toggle-task');
+          var before = store.getState().tasks.find(function (x) { return x.id === id; });
+          var wasRecurUnspawned = before && before.status !== 'done' && before.recurrence !== 'none' && !before.recurrenceSpawned;
           var updated = store.toggleTaskDone(id);
-          if (updated) {
+          if (updated && !wasRecurUnspawned) {
             u.toast(updated.status === 'done' ? '任務已完成' : '已恢復為待辦', updated.status === 'done' ? 'success' : 'info');
           }
         });
@@ -636,6 +663,7 @@
         title: title,
         category: container.querySelector('#tq-cat').value,
         priority: container.querySelector('#tq-prio').value,
+        recurrence: container.querySelector('#tq-recur').value,
         dueDate: container.querySelector('#tq-due').value,
         status: 'todo'
       });

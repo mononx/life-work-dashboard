@@ -385,7 +385,7 @@
         '<div class="sync-section">' +
           '<div class="sync-section-title">' +
             '<span>本機資料與 JSON 備份還原</span>' +
-            '<span class="form-hint tabular">任務 ' + state.tasks.length + '・Record ' + state.records.length + '・習慣 ' + state.habits.length + '・筆記 ' + state.notes.length + '・提醒 ' + (state.reminders || []).length + '</span>' +
+            '<span class="form-hint tabular">任務 ' + state.tasks.length + '・Record ' + state.records.length + '・OKR ' + (state.objectives || []).length + '・習慣 ' + state.habits.length + '・筆記 ' + state.notes.length + '・提醒 ' + (state.reminders || []).length + '</span>' +
           '</div>' +
           '<div class="sync-actions-grid">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="backup-export-enc-btn">' + u.icon('lock', 13) + ' 匯出加密備份</button>' +
@@ -547,6 +547,7 @@
               '已讀取雲端備份（Gist 更新時間：<strong>' + u.escapeHtml(u.formatRelativeTime(pulled.gistUpdatedAt)) + '</strong>）：<br><br>' +
               '• 待辦任務：<strong>' + d.tasks.length + '</strong> 筆<br>' +
               '• 工作 Record：<strong>' + d.records.length + '</strong> 篇<br>' +
+              '• 季度目標 OKR：<strong>' + (d.objectives || []).length + '</strong> 項<br>' +
               '• 習慣追蹤：<strong>' + d.habits.length + '</strong> 項<br>' +
               '• 靈感筆記：<strong>' + d.notes.length + '</strong> 則<br>' +
               '• 訂閱與倒數：<strong>' + (d.reminders || []).length + '</strong> 項<br><br>' +
@@ -707,6 +708,7 @@
                   '檔案 <strong>' + u.escapeHtml(file.name) + '</strong> 驗證成功，包含：<br><br>' +
                   '• 待辦任務：<strong>' + parsed.tasks.length + '</strong> 筆<br>' +
                   '• 工作 Record：<strong>' + parsed.records.length + '</strong> 篇<br>' +
+                  '• 季度目標 OKR：<strong>' + (parsed.objectives || []).length + '</strong> 項<br>' +
                   '• 習慣追蹤：<strong>' + parsed.habits.length + '</strong> 項<br>' +
                   '• 靈感筆記：<strong>' + parsed.notes.length + '</strong> 則<br>' +
                   '• 訂閱與倒數：<strong>' + (parsed.reminders || []).length + '</strong> 項<br><br>' +
@@ -740,7 +742,7 @@
         root.querySelector('#backup-clear-btn').addEventListener('click', async function () {
           var ok = await confirmDialog({
             title: '清空全部資料',
-            message: '此動作會清空目前所有任務、工作 Record、習慣紀錄、靈感筆記與訂閱倒數，無法復原。確定要清空嗎？',
+            message: '此動作會清空目前所有任務、工作 Record、OKR、習慣紀錄、靈感筆記與訂閱倒數，無法復原。確定要清空嗎？',
             confirmText: '確認清空',
             danger: true
           });
@@ -753,11 +755,82 @@
     });
   }
 
+  async function pullFromCloudInteractive() {
+    var u = LWD.utils;
+    var cfg = LWD.store.getSyncConfig();
+    if (!cfg.token) {
+      openSyncModal();
+      return;
+    }
+    try {
+      var pulled = await LWD.sync.fetchFromGist({
+        token: cfg.token,
+        gistId: cfg.gistId,
+        passphrase: cfg.passphrase
+      });
+      await confirmPullOverlay(pulled);
+    } catch (err) {
+      if ((err.code === 'NEEDS_PASSPHRASE' || err.code === 'DECRYPT_FAILED') && err.envelope) {
+        var errorHint = err.code === 'DECRYPT_FAILED' ? err.message : '';
+        var envelope = err.envelope;
+        var meta = err.gistMeta;
+        while (true) {
+          var entered = await promptPassphraseDialog({
+            title: '輸入 Secret Gist 解密密碼',
+            message: '雲端 Secret Gist 備份已使用 AES-256-GCM 加密，請輸入備份密碼以解密同步：',
+            errorMessage: errorHint,
+            confirmText: '解密並同步'
+          });
+          if (entered === null) return;
+          try {
+            var decrypted = await LWD.sync.decryptEnvelopeToData(envelope, entered);
+            await confirmPullOverlay({
+              gistId: meta.gistId,
+              htmlUrl: meta.htmlUrl,
+              gistUpdatedAt: meta.gistUpdatedAt,
+              wasEncrypted: true,
+              usedPassphrase: entered,
+              data: decrypted
+            });
+            return;
+          } catch (decErr) {
+            errorHint = decErr.message;
+          }
+        }
+      }
+      u.toast('同步拉取失敗：' + err.message, 'error');
+    }
+  }
+
+  async function confirmPullOverlay(pulled) {
+    var u = LWD.utils;
+    var d = pulled.data;
+    var ok = await confirmDialog({
+      title: pulled.wasEncrypted ? '已解密雲端最新備份 — 確認同步' : '確認同步雲端最新備份',
+      messageHtml:
+        (pulled.wasEncrypted ? '<span class="badge badge-green" style="margin-bottom:8px;">AES-256-GCM 解密成功</span><br>' : '') +
+        '雲端更新時間：<strong>' + u.escapeHtml(u.formatRelativeTime(pulled.gistUpdatedAt)) + '</strong><br><br>' +
+        '• 待辦任務：<strong>' + d.tasks.length + '</strong> 筆<br>' +
+        '• 工作 Record：<strong>' + d.records.length + '</strong> 篇<br>' +
+        '• 季度目標 OKR：<strong>' + (d.objectives || []).length + '</strong> 項<br>' +
+        '• 習慣追蹤：<strong>' + d.habits.length + '</strong> 項<br>' +
+        '• 靈感筆記：<strong>' + d.notes.length + '</strong> 則<br>' +
+        '• 訂閱與倒數：<strong>' + (d.reminders || []).length + '</strong> 項<br><br>' +
+        '確定要以此雲端最新資料更新本機畫面嗎？',
+      confirmText: '立即套用最新資料'
+    });
+    if (ok) {
+      LWD.sync.applyPulledData(pulled);
+      u.toast('已同步雲端最新資料', 'success');
+    }
+  }
+
   LWD.modals = {
     open: openModal,
     close: closeModal,
     confirm: confirmDialog,
     promptPassphrase: promptPassphraseDialog,
+    pullFromCloudInteractive: pullFromCloudInteractive,
     openReportModal: openReportModal,
     openSyncModal: openSyncModal
   };

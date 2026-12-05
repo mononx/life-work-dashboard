@@ -8,7 +8,7 @@
   const LWD = (global.LWD = global.LWD || {});
   const DATA_KEY = 'lwd_app_data_v1';
   const SYNC_CONFIG_KEY = 'lwd_sync_config_v1';
-  const SCHEMA_VERSION = 2;
+  const SCHEMA_VERSION = 3;
 
   function createEmptyData() {
     return {
@@ -18,7 +18,8 @@
       records: [],
       habits: [],
       notes: [],
-      reminders: []
+      reminders: [],
+      objectives: []
     };
   }
 
@@ -63,16 +64,17 @@
         },
         {
           id: u.uid('task'),
-          title: 'Code Review：新版權限中間件 PR #142',
-          description: '重點檢查快取失效策略與邊界錯誤處理。',
+          title: '每週五整理工作週報與清理靈感收集箱',
+          description: '匯出 Markdown 週報並盤點本週 Brag Doc 亮點。',
           category: 'work',
           priority: 'medium',
           status: 'todo',
           dueDate: tomorrow,
-          tags: ['後端', 'Review'],
+          recurrence: 'weekly',
+          tags: ['週報', '例行'],
           subtasks: [
-            { id: u.uid('sub'), title: '檢查快取過期與併發重建邏輯', done: false },
-            { id: u.uid('sub'), title: '確認 401/403 錯誤回應格式一致', done: false }
+            { id: u.uid('sub'), title: '檢視本週 Daily Log 並匯出週報', done: false },
+            { id: u.uid('sub'), title: '整理收集箱並將可行靈感轉待辦', done: false }
           ],
           createdAt: nowIso,
           updatedAt: nowIso,
@@ -266,6 +268,37 @@
           createdAt: nowIso,
           updatedAt: nowIso
         }
+      ],
+      objectives: [
+        {
+          id: u.uid('okr'),
+          quarter: (new Date().getFullYear()) + ' Q' + (Math.floor(new Date().getMonth() / 3) + 1),
+          category: 'work',
+          title: '打造高穩定與高效能的前端交付體驗',
+          description: '本季聚焦首頁核心指標優化、自動化測試與跨團隊設計規範對齊。',
+          status: 'on_track',
+          keyResults: [
+            { id: u.uid('kr'), title: '行動端 LCP 優化達標進度（目標降至 2.0s 以內）', current: 85, target: 100, unit: '%' },
+            { id: u.uid('kr'), title: '完成核心模組單元測試覆蓋與文件補齊', current: 4, target: 6, unit: '個模組' },
+            { id: u.uid('kr'), title: '累積可展示於年度考核的 Brag Doc 成果案例', current: 2, target: 3, unit: '篇' }
+          ],
+          createdAt: nowIso,
+          updatedAt: nowIso
+        },
+        {
+          id: u.uid('okr'),
+          quarter: (new Date().getFullYear()) + ' Q' + (Math.floor(new Date().getMonth() / 3) + 1),
+          category: 'life',
+          title: '建立穩定體能與深度閱讀生活節奏',
+          description: '減少碎片滑手機時間，把晚上時段留給運動與深度學習。',
+          status: 'on_track',
+          keyResults: [
+            { id: u.uid('kr'), title: '本季完成深度閱讀書籍並整理重點筆記', current: 3, target: 5, unit: '本' },
+            { id: u.uid('kr'), title: '每週至少運動 3 次，累計達標週數', current: 7, target: 12, unit: '週' }
+          ],
+          createdAt: nowIso,
+          updatedAt: nowIso
+        }
       ]
     };
   }
@@ -285,6 +318,7 @@
 
   function normalizeTask(t) {
     var nowIso = new Date().toISOString();
+    var validRec = ['none', 'daily', 'weekly', 'monthly'];
     return {
       id: t.id || LWD.utils.uid('task'),
       title: String(t.title || '未命名任務'),
@@ -293,6 +327,8 @@
       priority: ['high', 'medium', 'low'].indexOf(t.priority) >= 0 ? t.priority : 'medium',
       status: ['todo', 'in_progress', 'done'].indexOf(t.status) >= 0 ? t.status : 'todo',
       dueDate: typeof t.dueDate === 'string' ? t.dueDate : '',
+      recurrence: validRec.indexOf(t.recurrence) >= 0 ? t.recurrence : 'none',
+      recurrenceSpawned: Boolean(t.recurrenceSpawned),
       tags: LWD.utils.parseTags(t.tags),
       subtasks: normalizeSubtasks(t.subtasks),
       createdAt: t.createdAt || nowIso,
@@ -381,6 +417,38 @@
     };
   }
 
+  function normalizeObjective(o) {
+    var nowIso = new Date().toISOString();
+    var now = new Date();
+    var defaultQ = now.getFullYear() + ' Q' + (Math.floor(now.getMonth() / 3) + 1);
+    var krs = Array.isArray(o.keyResults)
+      ? o.keyResults
+          .filter(function (k) { return k && String(k.title || '').trim(); })
+          .map(function (k) {
+            var tgt = parseFloat(k.target);
+            var cur = parseFloat(k.current);
+            return {
+              id: k.id || LWD.utils.uid('kr'),
+              title: String(k.title).trim(),
+              current: isNaN(cur) || cur < 0 ? 0 : cur,
+              target: !isNaN(tgt) && tgt > 0 ? tgt : 100,
+              unit: String(k.unit || '%').trim()
+            };
+          })
+      : [];
+    return {
+      id: o.id || LWD.utils.uid('okr'),
+      quarter: String(o.quarter || defaultQ),
+      category: o.category === 'life' ? 'life' : 'work',
+      title: String(o.title || '未命名季度目標'),
+      description: String(o.description || ''),
+      status: ['on_track', 'at_risk', 'completed'].indexOf(o.status) >= 0 ? o.status : 'on_track',
+      keyResults: krs,
+      createdAt: o.createdAt || nowIso,
+      updatedAt: o.updatedAt || nowIso
+    };
+  }
+
   function normalizeData(raw) {
     var base = createEmptyData();
     if (!raw || typeof raw !== 'object') return base;
@@ -391,7 +459,8 @@
       records: Array.isArray(raw.records) ? raw.records.map(normalizeRecord) : [],
       habits: Array.isArray(raw.habits) ? raw.habits.map(normalizeHabit) : [],
       notes: Array.isArray(raw.notes) ? raw.notes.map(normalizeNote) : [],
-      reminders: Array.isArray(raw.reminders) ? raw.reminders.map(normalizeReminder) : []
+      reminders: Array.isArray(raw.reminders) ? raw.reminders.map(normalizeReminder) : [],
+      objectives: Array.isArray(raw.objectives) ? raw.objectives.map(normalizeObjective) : []
     };
   }
 
@@ -493,6 +562,15 @@
     } catch (e) {}
   }
 
+  function calcNextRecurrenceDate(dueDate, recurrence) {
+    var today = LWD.utils.todayStr();
+    var base = (dueDate && dueDate >= today) ? dueDate : today;
+    if (recurrence === 'daily') return LWD.utils.addDays(base, 1);
+    if (recurrence === 'weekly') return LWD.utils.addDays(base, 7);
+    if (recurrence === 'monthly') return addMonthsSafe(base, 1);
+    return '';
+  }
+
   // ---- Task & Subtask Operations ----
   function addTask(input) {
     var nowIso = new Date().toISOString();
@@ -505,6 +583,8 @@
       priority: input.priority || 'medium',
       status: status,
       dueDate: input.dueDate || '',
+      recurrence: input.recurrence || 'none',
+      recurrenceSpawned: false,
       tags: input.tags || [],
       subtasks: input.subtasks || [],
       createdAt: nowIso,
@@ -523,20 +603,56 @@
     var nowIso = new Date().toISOString();
     var nextStatus = patch.status !== undefined ? patch.status : cur.status;
     var completedAt = cur.completedAt;
-    if (nextStatus === 'done' && cur.status !== 'done') {
+    var transitionedToDone = nextStatus === 'done' && cur.status !== 'done';
+
+    if (transitionedToDone) {
       completedAt = nowIso;
     } else if (nextStatus !== 'done') {
       completedAt = null;
     }
-    state.tasks[idx] = normalizeTask(
+
+    var updated = normalizeTask(
       Object.assign({}, cur, patch, {
         status: nextStatus,
         completedAt: completedAt,
         updatedAt: nowIso
       })
     );
+
+    var spawned = null;
+    if (transitionedToDone && updated.recurrence !== 'none' && !updated.recurrenceSpawned) {
+      updated.recurrenceSpawned = true;
+      var nextDue = calcNextRecurrenceDate(updated.dueDate, updated.recurrence);
+      spawned = normalizeTask({
+        id: LWD.utils.uid('task'),
+        title: updated.title,
+        description: updated.description,
+        category: updated.category,
+        priority: updated.priority,
+        status: 'todo',
+        dueDate: nextDue,
+        recurrence: updated.recurrence,
+        recurrenceSpawned: false,
+        tags: updated.tags.slice(),
+        subtasks: (updated.subtasks || []).map(function (s) {
+          return { id: LWD.utils.uid('sub'), title: s.title, done: false };
+        }),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        completedAt: null
+      });
+    }
+
+    state.tasks[idx] = updated;
+    if (spawned) {
+      state.tasks.unshift(spawned);
+    }
     commit();
-    return state.tasks[idx];
+
+    if (spawned) {
+      LWD.utils.toast('已完成重複任務，已自動建立下期（' + spawned.dueDate + '）', 'success');
+    }
+    return updated;
   }
 
   function toggleTaskDone(id) {
@@ -875,6 +991,59 @@
     return updateReminder(id, { date: nextDate });
   }
 
+  // ---- OKR Objectives Operations ----
+  function getObjectiveProgress(obj) {
+    var krs = (obj && Array.isArray(obj.keyResults)) ? obj.keyResults : [];
+    if (krs.length === 0) return obj && obj.status === 'completed' ? 100 : 0;
+    var totalPct = krs.reduce(function (sum, kr) {
+      var tgt = Number(kr.target) > 0 ? Number(kr.target) : 100;
+      var cur = Math.max(0, Number(kr.current) || 0);
+      return sum + Math.min(100, Math.round((cur / tgt) * 100));
+    }, 0);
+    return Math.round(totalPct / krs.length);
+  }
+
+  function addObjective(input) {
+    var nowIso = new Date().toISOString();
+    var obj = normalizeObjective(Object.assign({}, input, {
+      id: LWD.utils.uid('okr'),
+      createdAt: nowIso,
+      updatedAt: nowIso
+    }));
+    state.objectives.unshift(obj);
+    commit();
+    return obj;
+  }
+
+  function updateObjective(id, patch) {
+    var idx = state.objectives.findIndex(function (o) { return o.id === id; });
+    if (idx === -1) return null;
+    state.objectives[idx] = normalizeObjective(Object.assign({}, state.objectives[idx], patch, {
+      updatedAt: new Date().toISOString()
+    }));
+    commit();
+    return state.objectives[idx];
+  }
+
+  function deleteObjective(id) {
+    state.objectives = state.objectives.filter(function (o) { return o.id !== id; });
+    commit();
+  }
+
+  function updateKeyResultValue(objId, krId, nextValue) {
+    var obj = state.objectives.find(function (o) { return o.id === objId; });
+    if (!obj) return null;
+    var nextKrs = (obj.keyResults || []).map(function (kr) {
+      return kr.id === krId ? Object.assign({}, kr, { current: Math.max(0, Number(nextValue) || 0) }) : kr;
+    });
+    var draft = Object.assign({}, obj, { keyResults: nextKrs });
+    var pct = getObjectiveProgress(draft);
+    var nextStatus = obj.status;
+    if (pct >= 100) nextStatus = 'completed';
+    else if (obj.status === 'completed' && pct < 100) nextStatus = 'on_track';
+    return updateObjective(objId, { keyResults: nextKrs, status: nextStatus });
+  }
+
   // ---- Bulk / Backup Operations ----
   function exportPayload() {
     var s = getState();
@@ -886,7 +1055,8 @@
       records: s.records,
       habits: s.habits,
       notes: s.notes,
-      reminders: s.reminders
+      reminders: s.reminders,
+      objectives: s.objectives
     };
   }
 
@@ -940,6 +1110,11 @@
     deleteReminder: deleteReminder,
     advanceSubscriptionDate: advanceSubscriptionDate,
     getReminderMeta: getReminderMeta,
+    getObjectiveProgress: getObjectiveProgress,
+    addObjective: addObjective,
+    updateObjective: updateObjective,
+    deleteObjective: deleteObjective,
+    updateKeyResultValue: updateKeyResultValue,
     exportPayload: exportPayload,
     replaceData: replaceData,
     clearAllData: clearAllData,

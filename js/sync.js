@@ -186,7 +186,7 @@
         result = await updateSecretGist(token, gistId, uploadBody);
       }
 
-      var syncedAt = new Date().toISOString();
+      var syncedAt = result.updated_at || new Date().toISOString();
       LWD.store.saveSyncConfig({
         token: token,
         gistId: gistId,
@@ -195,6 +195,7 @@
         lastSyncedAt: syncedAt
       });
 
+      clearRemoteUpdate();
       setStatus('synced', (encryptEnabled ? '已加密同步・' : '已同步・') + LWD.utils.formatRelativeTime(syncedAt));
       return {
         gistId: gistId,
@@ -297,8 +298,81 @@
     }
   }
 
+  var remoteUpdateInfo = null; // { gistId, remoteUpdatedAt, isEncrypted }
+  var remoteUpdateListeners = [];
+  var pendingOfflinePush = false;
+  var lastRemoteCheckMs = 0;
+
+  function subscribeRemoteUpdate(fn) {
+    remoteUpdateListeners.push(fn);
+    return function () {
+      remoteUpdateListeners = remoteUpdateListeners.filter(function (f) { return f !== fn; });
+    };
+  }
+
+  function notifyRemoteUpdate() {
+    remoteUpdateListeners.forEach(function (fn) {
+      try { fn(remoteUpdateInfo); } catch (e) {}
+    });
+  }
+
+  function clearRemoteUpdate() {
+    if (remoteUpdateInfo) {
+      remoteUpdateInfo = null;
+      notifyRemoteUpdate();
+    }
+  }
+
+  function getRemoteUpdate() {
+    return remoteUpdateInfo;
+  }
+
+  async function checkRemoteUpdate(opts) {
+    var force = Boolean(opts && opts.force);
+    if (!force && Date.now() - lastRemoteCheckMs < 25000) return null;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+
+    var cfg = LWD.store.getSyncConfig();
+    if (!cfg.token || !cfg.gistId) return null;
+
+    lastRemoteCheckMs = Date.now();
+    try {
+      var gist = await githubFetch('/gists/' + encodeURIComponent(cfg.gistId), { method: 'GET' }, cfg.token);
+      if (!gist || !gist.updated_at) return null;
+
+      var remoteMs = Date.parse(gist.updated_at);
+      var lastSyncMs = cfg.lastSyncedAt ? Date.parse(cfg.lastSyncedAt) : 0;
+      var localMs = Date.parse(LWD.store.getState().updatedAt || '') || 0;
+      var baselineMs = lastSyncMs > 0 ? lastSyncMs : localMs;
+
+      // 4-second tolerance for server/client timestamp rounding
+      if (remoteMs > baselineMs + 4000) {
+        var file = gist.files && gist.files[GIST_FILENAME];
+        var isEnc = false;
+        if (file && file.content) {
+          try {
+            isEnc = LWD.crypto.isEncryptedEnvelope(JSON.parse(file.content));
+          } catch (e) {}
+        }
+        remoteUpdateInfo = {
+          gistId: gist.id,
+          remoteUpdatedAt: gist.updated_at,
+          isEncrypted: isEnc
+        };
+        notifyRemoteUpdate();
+        return remoteUpdateInfo;
+      } else {
+        clearRemoteUpdate();
+        return null;
+      }
+    } catch (err) {
+      // Silently ignore background check errors so offline/transient blips don't disrupt UX
+      return null;
+    }
+  }
+
   function applyPulledData(pullResult) {
-    var syncedAt = new Date().toISOString();
+    var syncedAt = pullResult.gistUpdatedAt || new Date().toISOString();
     LWD.store.replaceData(pullResult.data, { skipAutoSync: true, keepTimestamp: true });
     var patch = {
       gistId: pullResult.gistId,
@@ -309,12 +383,23 @@
       patch.passphrase = pullResult.usedPassphrase;
     }
     LWD.store.saveSyncConfig(patch);
+    clearRemoteUpdate();
     setStatus('synced', (pullResult.wasEncrypted ? '已解密拉取・' : '已拉取・') + LWD.utils.formatRelativeTime(syncedAt));
   }
 
   var debouncedPush = LWD.utils.debounce(function () {
     var cfg = LWD.store.getSyncConfig();
     if (!cfg.token || !cfg.autoSync) return;
+    if (remoteUpdateInfo) {
+      // Protect newer remote data from accidental silent overwrite
+      setStatus('pending', '雲端有較新備份，已暫停自動覆蓋');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      pendingOfflinePush = true;
+      setStatus('pending', '離線中，恢復連線後自動同步');
+      return;
+    }
     pushToGist({ silent: true });
   }, 2400);
 
@@ -326,6 +411,15 @@
     }
     if (!cfg.autoSync) {
       setStatus('synced', isE2EEActive(cfg) ? '已設定加密（手動同步）' : '已設定（手動同步）');
+      return;
+    }
+    if (remoteUpdateInfo) {
+      setStatus('pending', '雲端有較新備份，已暫停自動覆蓋');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      pendingOfflinePush = true;
+      setStatus('pending', '離線中，資料已存本機');
       return;
     }
     setStatus('pending', isE2EEActive(cfg) ? '等待背景加密同步...' : '等待背景同步...');
@@ -366,8 +460,8 @@
     if (!raw || typeof raw !== 'object') {
       throw new Error('JSON 根結構無效');
     }
-    if (!Array.isArray(raw.tasks) && !Array.isArray(raw.records) && !Array.isArray(raw.habits) && !Array.isArray(raw.notes) && !Array.isArray(raw.reminders)) {
-      throw new Error('找不到 Life & Work Dashboard 的資料欄位（tasks / records / habits / notes / reminders）');
+    if (!Array.isArray(raw.tasks) && !Array.isArray(raw.records) && !Array.isArray(raw.habits) && !Array.isArray(raw.notes) && !Array.isArray(raw.reminders) && !Array.isArray(raw.objectives)) {
+      throw new Error('找不到 Life & Work Dashboard 的資料欄位');
     }
     return LWD.store.normalizeData(raw);
   }
@@ -396,6 +490,28 @@
       if (opts && opts.skipAutoSync) return;
       scheduleAutoSync();
     });
+
+    // Cross-device startup check (runs shortly after boot)
+    setTimeout(function () {
+      checkRemoteUpdate({ force: true });
+    }, 1100);
+
+    // Re-check when returning to this tab from another device
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        checkRemoteUpdate({ force: false });
+      }
+    });
+
+    // Resume queued offline changes automatically when connection returns
+    window.addEventListener('online', function () {
+      if (pendingOfflinePush && !remoteUpdateInfo) {
+        pendingOfflinePush = false;
+        scheduleAutoSync();
+      } else {
+        checkRemoteUpdate({ force: true });
+      }
+    });
   }
 
   LWD.sync = {
@@ -404,6 +520,10 @@
     getStatus: getStatus,
     subscribeStatus: subscribeStatus,
     refreshInitialStatus: refreshInitialStatus,
+    subscribeRemoteUpdate: subscribeRemoteUpdate,
+    getRemoteUpdate: getRemoteUpdate,
+    clearRemoteUpdate: clearRemoteUpdate,
+    checkRemoteUpdate: checkRemoteUpdate,
     findExistingGist: findExistingGist,
     pushToGist: pushToGist,
     fetchFromGist: fetchFromGist,

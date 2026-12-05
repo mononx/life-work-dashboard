@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Application Controller: Routing, Theme, Mobile Drawer, Badges & Bootstrap
+   Application Controller: Routing, Theme, Mobile Drawer, Banners, PWA & Boot
    ========================================================================== */
 
 (function (global) {
@@ -12,6 +12,7 @@
     overview: { title: '總覽首頁', view: function () { return LWD.views.overview; } },
     tasks: { title: '待辦任務', view: function () { return LWD.views.tasks; } },
     records: { title: '工作 Record', view: function () { return LWD.views.records; } },
+    okr: { title: '季度目標 OKR', view: function () { return LWD.views.okr; } },
     habits: { title: '習慣追蹤', view: function () { return LWD.views.habits; } },
     notes: { title: '靈感收集箱', view: function () { return LWD.views.notes; } },
     reminders: { title: '訂閱與倒數', view: function () { return LWD.views.reminders; } }
@@ -74,15 +75,21 @@
     var alertReminders = (state.reminders || []).filter(function (r) {
       return LWD.store.getReminderMeta(r).isWithinAlert;
     }).length;
+    var objectives = state.objectives || [];
+    var avgOkr = objectives.length > 0
+      ? Math.round(objectives.reduce(function (sum, o) { return sum + LWD.store.getObjectiveProgress(o); }, 0) / objectives.length)
+      : 0;
 
     var bTasks = document.getElementById('badge-tasks');
     var bRecords = document.getElementById('badge-records');
+    var bOkr = document.getElementById('badge-okr');
     var bHabits = document.getElementById('badge-habits');
     var bNotes = document.getElementById('badge-notes');
     var bReminders = document.getElementById('badge-reminders');
 
     if (bTasks) bTasks.textContent = String(openTasks);
     if (bRecords) bRecords.textContent = String(state.records.length);
+    if (bOkr) bOkr.textContent = objectives.length > 0 ? (avgOkr + '%') : '0';
     if (bHabits) bHabits.textContent = doneHabitsToday + '/' + state.habits.length;
     if (bNotes) bNotes.textContent = String(state.notes.length);
     if (bReminders) {
@@ -111,6 +118,71 @@
     if (labelEl) labelEl.textContent = labelMap[info.status] || '本機儲存';
     if (subEl) subEl.textContent = info.message || '點擊設定 Gist 同步';
     if (pillIcon) pillIcon.innerHTML = LWD.utils.icon(info.encrypted ? 'lock' : 'cloud', 16);
+  }
+
+  // ---- Top Banners (Offline Mode & Cross-Device Gist Update Alert) ----
+  function renderTopBanners() {
+    var mount = document.getElementById('top-banners');
+    if (!mount) return;
+    var u = LWD.utils;
+    var isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    var remote = LWD.sync.getRemoteUpdate();
+
+    var html = '';
+
+    if (isOffline) {
+      html +=
+        '<div class="app-banner app-banner-offline" role="status">' +
+          '<div class="app-banner-left">' +
+            u.icon('wifi-off', 15) +
+            '<span>目前處於離線模式 — 所有操作都會即時保存於本機，恢復連線後將自動同步。</span>' +
+          '</div>' +
+        '</div>';
+    }
+
+    if (remote) {
+      html +=
+        '<div class="app-banner app-banner-update" role="alert">' +
+          '<div class="app-banner-left">' +
+            u.icon(remote.isEncrypted ? 'lock' : 'cloud', 15) +
+            '<span>偵測到雲端 Secret Gist 有較新資料（更新於 <strong>' + u.escapeHtml(u.formatRelativeTime(remote.remoteUpdatedAt)) + '</strong>），已暫停自動覆蓋以防遺失變更。</span>' +
+          '</div>' +
+          '<div class="app-banner-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" id="banner-pull-now">' + u.icon('download', 13) + ' 一鍵拉取同步</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="banner-ignore-update">忽略（保留本機）</button>' +
+          '</div>' +
+        '</div>';
+    }
+
+    mount.innerHTML = html;
+
+    var pullBtn = mount.querySelector('#banner-pull-now');
+    if (pullBtn) {
+      pullBtn.addEventListener('click', function () {
+        LWD.modals.pullFromCloudInteractive();
+      });
+    }
+    var ignoreBtn = mount.querySelector('#banner-ignore-update');
+    if (ignoreBtn) {
+      ignoreBtn.addEventListener('click', function () {
+        LWD.sync.clearRemoteUpdate();
+        LWD.sync.refreshInitialStatus();
+        u.toast('已忽略此次雲端提示，保留本機資料', 'info');
+      });
+    }
+  }
+
+  // ---- Offline PWA Service Worker Registration ----
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      return;
+    }
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function (err) {
+        console.warn('ServiceWorker registration skipped:', err);
+      });
+    });
   }
 
   // ---- Routing & Rendering ----
@@ -160,8 +232,9 @@
 
     LWD.store.init();
     LWD.sync.init();
+    if (LWD.command) LWD.command.init();
 
-    // Subscribe to store & sync updates
+    // Subscribe to store, sync status & cross-device update alerts
     LWD.store.subscribe(function () {
       renderCurrentView();
     });
@@ -170,6 +243,35 @@
       updateSyncIndicator(status);
     });
     updateSyncIndicator();
+
+    LWD.sync.subscribeRemoteUpdate(function () {
+      renderTopBanners();
+    });
+
+    window.addEventListener('online', function () {
+      renderTopBanners();
+      LWD.utils.toast('網路已恢復連線', 'success');
+    });
+    window.addEventListener('offline', function () {
+      renderTopBanners();
+      LWD.utils.toast('已切換為離線模式，資料會保存在本機', 'warn');
+    });
+    renderTopBanners();
+
+    // Global Search / Command Palette buttons
+    var sideSearch = document.getElementById('sidebar-search-btn');
+    if (sideSearch) {
+      sideSearch.addEventListener('click', function () {
+        setDrawerOpen(false);
+        if (LWD.command) LWD.command.open();
+      });
+    }
+    var mobSearch = document.getElementById('mobile-search-btn');
+    if (mobSearch) {
+      mobSearch.addEventListener('click', function () {
+        if (LWD.command) LWD.command.open();
+      });
+    }
 
     // Navigation bindings
     document.querySelectorAll('.nav-item[data-route]').forEach(function (btn) {
@@ -228,14 +330,15 @@
       }
     });
 
-    // Initial route render
+    registerServiceWorker();
     navigate(routeFromHash(), { skipHash: true });
   }
 
   LWD.app = {
     navigate: navigate,
     toggleTheme: toggleTheme,
-    renderCurrentView: renderCurrentView
+    renderCurrentView: renderCurrentView,
+    renderTopBanners: renderTopBanners
   };
 
   if (document.readyState === 'loading') {
