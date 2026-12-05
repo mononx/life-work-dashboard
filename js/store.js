@@ -20,7 +20,7 @@
       notes: [],
       reminders: [],
       objectives: [],
-      k8s: { progress: {}, customCards: [] }
+      k8s: { progress: {}, mnemonics: {}, subjects: [], customCards: [] }
     };
   }
 
@@ -300,7 +300,74 @@
           createdAt: nowIso,
           updatedAt: nowIso
         }
-      ]
+      ],
+      k8s: {
+        progress: {},
+        mnemonics: {
+          k8s_ts_oomkilled: '記憶口訣：137 = 128 + 9 (SIGKILL) → OOMKilled；CPU 超限只會限流，Memory 超限直接被殺。'
+        },
+        subjects: [
+          {
+            id: 'subj_linux',
+            name: 'Linux 與網路排查',
+            description: '日常伺服器除錯、TCP 狀態、磁碟與效能分析必備筆記'
+          }
+        ],
+        customCards: [
+          {
+            id: 'k8s_custom_linux_disk',
+            subjectId: 'subj_linux',
+            category: 'troubleshooting',
+            difficulty: '實戰',
+            title: 'df 顯示磁碟滿 100%，但 du 統計空間卻很少',
+            question: '伺服器告警根磁碟使用率 100%，但執行 du -sh /* 合計卻只佔一半，最常見原因與排查指令是什麼？',
+            definition: '檔案雖然被 rm 刪除，但仍有執行中的進程持有該檔案的 File Descriptor（FD），導致 inode 與磁碟區塊尚未釋放（lsof 顯示為 deleted）。',
+            steps: [
+              '執行 lsof +L1 或 lsof | grep deleted 找出仍占用已刪除大檔的 PID 與進程名稱。',
+              '確認為舊日誌檔後，通知該服務 graceful reload / restart 釋放 FD（切勿直接 kill -9 關鍵資料庫）。',
+              '若服務暫不能重啟，可透過清空 /proc/<pid>/fd/<fd_num>（例如 : > /proc/<pid>/fd/<num>）立即釋放空間。'
+            ],
+            commands: [
+              'lsof +L1',
+              'lsof | grep deleted | sort -k7 -nr | head -20',
+              'df -h && df -i'
+            ],
+            options: [
+              '有進程仍持有已刪除檔案的 FD 未釋放，可用 lsof +L1 或 lsof | grep deleted 查出對應 PID',
+              'Linux 檔案系統快取損毀，必須立即強制重開機',
+              '一定是網路連線數過多造成',
+              '只需再執行一次 rm -rf /tmp/* 即可自動釋放'
+            ],
+            answerIndex: 0
+          },
+          {
+            id: 'k8s_custom_linux_tcp',
+            subjectId: 'subj_linux',
+            category: 'networking',
+            difficulty: '實戰',
+            title: '快速排查伺服器 Port 監聽與 TCP 連線狀態',
+            question: '線上服務連線數暴增或無法監聽指定 Port，現代 Linux 推薦使用哪個指令取代舊版 netstat 進行高效排查？',
+            definition: 'ss（Socket Statistics）直接透過 netlink 讀取 Kernel 資訊，比遍歷 /proc 的 netstat 快數倍，能瞬間統計 LISTEN、ESTABLISHED、TIME_WAIT 與 CLOSE_WAIT。',
+            steps: [
+              '檢查所有監聽埠與對應進程：ss -tulpn。',
+              '統計各 TCP 狀態分布（特別注意大量 CLOSE_WAIT 通常代表程式忘記關閉連線，大量 TIME_WAIT 代表短連線頻繁）：ss -s。',
+              '針對特定埠查看來源連線：ss -antp "( sport = :80 or sport = :443 )"。'
+            ],
+            commands: [
+              'ss -tulpn',
+              'ss -s',
+              'ss -tan | awk \'{print $1}\' | sort | uniq -c | sort -nr'
+            ],
+            options: [
+              '使用 ss（例如 ss -tulpn 查監聽埠、ss -s 統計 TCP 狀態）',
+              '使用 free -h 查連線埠',
+              '使用 chmod 777 /etc/hosts',
+              '使用 crontab -l 查看目前 TCP 連線'
+            ],
+            answerIndex: 0
+          }
+        ]
+      }
     };
   }
 
@@ -460,16 +527,37 @@
           mastery: ['unseen', 'learning', 'mastered'].indexOf(entry.mastery) >= 0 ? entry.mastery : 'unseen',
           rightCount: Math.max(0, parseInt(entry.rightCount, 10) || 0),
           wrongCount: Math.max(0, parseInt(entry.wrongCount, 10) || 0),
+          intervalDays: Math.max(0, parseInt(entry.intervalDays, 10) || 0),
+          nextReviewDate: typeof entry.nextReviewDate === 'string' ? entry.nextReviewDate : '',
           lastReviewedAt: entry.lastReviewedAt || null
         };
       });
     }
+    var mnemonics = {};
+    if (raw && raw.mnemonics && typeof raw.mnemonics === 'object') {
+      Object.keys(raw.mnemonics).forEach(function (k) {
+        var txt = String(raw.mnemonics[k] || '').trim();
+        if (txt) mnemonics[k] = txt;
+      });
+    }
+    var subjects = Array.isArray(raw && raw.subjects)
+      ? raw.subjects
+          .filter(function (s) { return s && String(s.name || '').trim(); })
+          .map(function (s) {
+            return {
+              id: s.id || LWD.utils.uid('subj'),
+              name: String(s.name).trim(),
+              description: String(s.description || '').trim()
+            };
+          })
+      : [];
     var customCards = Array.isArray(raw && raw.customCards)
       ? raw.customCards
           .filter(function (c) { return c && String(c.title || '').trim(); })
           .map(function (c) {
             return {
               id: c.id || ('k8s_custom_' + LWD.utils.uid('c')),
+              subjectId: String(c.subjectId || 'k8s'),
               category: String(c.category || 'troubleshooting'),
               difficulty: String(c.difficulty || '自訂'),
               title: String(c.title).trim(),
@@ -482,7 +570,7 @@
             };
           })
       : [];
-    return { progress: progress, customCards: customCards };
+    return { progress: progress, mnemonics: mnemonics, subjects: subjects, customCards: customCards };
   }
 
   function normalizeData(raw) {
@@ -1081,46 +1169,109 @@
     return updateObjective(objId, { keyResults: nextKrs, status: nextStatus });
   }
 
-  // ---- K8s Mastery & Custom Cards Operations ----
+  // ---- Study Hub (K8s + Multi-Subject) Mastery, Mnemonics & Spaced Repetition ----
   function ensureK8sState() {
     if (!state.k8s || typeof state.k8s !== 'object') {
-      state.k8s = { progress: {}, customCards: [] };
+      state.k8s = { progress: {}, mnemonics: {}, subjects: [], customCards: [] };
     }
     if (!state.k8s.progress) state.k8s.progress = {};
+    if (!state.k8s.mnemonics) state.k8s.mnemonics = {};
+    if (!Array.isArray(state.k8s.subjects)) state.k8s.subjects = [];
     if (!Array.isArray(state.k8s.customCards)) state.k8s.customCards = [];
+  }
+
+  function nextIntervalForMastered(prevDays) {
+    if (!prevDays || prevDays < 3) return 3;
+    if (prevDays < 7) return 7;
+    if (prevDays < 14) return 14;
+    return 30;
   }
 
   function recordK8sQuizResult(cardId, isCorrect) {
     ensureK8sState();
-    var prev = state.k8s.progress[cardId] || { mastery: 'unseen', rightCount: 0, wrongCount: 0, lastReviewedAt: null };
+    var today = LWD.utils.todayStr();
+    var prev = state.k8s.progress[cardId] || { mastery: 'unseen', rightCount: 0, wrongCount: 0, intervalDays: 0, nextReviewDate: '', lastReviewedAt: null };
     var nextRight = prev.rightCount + (isCorrect ? 1 : 0);
     var nextWrong = prev.wrongCount + (isCorrect ? 0 : 1);
-    var nextMastery = isCorrect ? (nextRight >= 1 ? 'mastered' : 'learning') : 'learning';
+    var nextMastery = isCorrect ? 'mastered' : 'learning';
+    var nextDays = isCorrect ? nextIntervalForMastered(prev.intervalDays) : 1;
     state.k8s.progress[cardId] = {
       mastery: nextMastery,
       rightCount: nextRight,
       wrongCount: nextWrong,
+      intervalDays: nextDays,
+      nextReviewDate: LWD.utils.addDays(today, nextDays),
       lastReviewedAt: new Date().toISOString()
     };
     commit();
     return state.k8s.progress[cardId];
   }
 
-  function setK8sCardMastery(cardId, mastery) {
+  function setK8sCardMastery(cardId, mastery, customDays) {
     ensureK8sState();
-    var prev = state.k8s.progress[cardId] || { mastery: 'unseen', rightCount: 0, wrongCount: 0, lastReviewedAt: null };
+    var today = LWD.utils.todayStr();
+    var prev = state.k8s.progress[cardId] || { mastery: 'unseen', rightCount: 0, wrongCount: 0, intervalDays: 0, nextReviewDate: '', lastReviewedAt: null };
+    var m = ['unseen', 'learning', 'mastered'].indexOf(mastery) >= 0 ? mastery : 'learning';
+    var nextDays = typeof customDays === 'number' && customDays > 0
+      ? customDays
+      : (m === 'mastered' ? nextIntervalForMastered(prev.intervalDays) : 1);
     state.k8s.progress[cardId] = Object.assign({}, prev, {
-      mastery: ['unseen', 'learning', 'mastered'].indexOf(mastery) >= 0 ? mastery : 'learning',
+      mastery: m,
+      intervalDays: nextDays,
+      nextReviewDate: LWD.utils.addDays(today, nextDays),
       lastReviewedAt: new Date().toISOString()
     });
     commit();
     return state.k8s.progress[cardId];
   }
 
+  function setK8sMnemonic(cardId, text) {
+    ensureK8sState();
+    var clean = String(text || '').trim();
+    if (clean) {
+      state.k8s.mnemonics[cardId] = clean;
+    } else {
+      delete state.k8s.mnemonics[cardId];
+    }
+    commit();
+  }
+
+  function addStudySubject(input) {
+    ensureK8sState();
+    var subj = {
+      id: LWD.utils.uid('subj'),
+      name: String(input.name || '未命名科目').trim(),
+      description: String(input.description || '').trim()
+    };
+    state.k8s.subjects.push(subj);
+    commit();
+    return subj;
+  }
+
+  function updateStudySubject(id, patch) {
+    ensureK8sState();
+    var idx = state.k8s.subjects.findIndex(function (s) { return s.id === id; });
+    if (idx === -1) return null;
+    state.k8s.subjects[idx] = Object.assign({}, state.k8s.subjects[idx], {
+      name: String(patch.name || state.k8s.subjects[idx].name).trim(),
+      description: String(patch.description !== undefined ? patch.description : state.k8s.subjects[idx].description).trim()
+    });
+    commit();
+    return state.k8s.subjects[idx];
+  }
+
+  function deleteStudySubject(id) {
+    ensureK8sState();
+    state.k8s.subjects = state.k8s.subjects.filter(function (s) { return s.id !== id; });
+    state.k8s.customCards = state.k8s.customCards.filter(function (c) { return (c.subjectId || 'k8s') !== id; });
+    commit();
+  }
+
   function addCustomK8sCard(input) {
     ensureK8sState();
     var card = {
       id: 'k8s_custom_' + LWD.utils.uid('c'),
+      subjectId: String(input.subjectId || 'k8s'),
       category: String(input.category || 'troubleshooting'),
       difficulty: String(input.difficulty || '自訂'),
       title: String(input.title || '').trim(),
@@ -1149,6 +1300,7 @@
     ensureK8sState();
     state.k8s.customCards = state.k8s.customCards.filter(function (c) { return c.id !== id; });
     delete state.k8s.progress[id];
+    delete state.k8s.mnemonics[id];
     commit();
   }
 
@@ -1165,7 +1317,7 @@
       notes: s.notes,
       reminders: s.reminders,
       objectives: s.objectives,
-      k8s: s.k8s || { progress: {}, customCards: [] }
+      k8s: s.k8s || { progress: {}, mnemonics: {}, subjects: [], customCards: [] }
     };
   }
 
@@ -1226,6 +1378,10 @@
     updateKeyResultValue: updateKeyResultValue,
     recordK8sQuizResult: recordK8sQuizResult,
     setK8sCardMastery: setK8sCardMastery,
+    setK8sMnemonic: setK8sMnemonic,
+    addStudySubject: addStudySubject,
+    updateStudySubject: updateStudySubject,
+    deleteStudySubject: deleteStudySubject,
     addCustomK8sCard: addCustomK8sCard,
     updateCustomK8sCard: updateCustomK8sCard,
     deleteCustomK8sCard: deleteCustomK8sCard,

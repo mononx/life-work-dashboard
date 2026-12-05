@@ -24,9 +24,10 @@
    - 快速記錄（`Ctrl/⌘ + Enter`）、置頂、標籤篩選、搜尋與**一鍵轉為待辦任務**。
 7. **定期訂閱與重要紀念日倒數提醒**
    - 追蹤軟體訂閱續費日（月均花費估算、一鍵「已續費→下期」）與重要紀念日倒數，到期前自動於首頁提醒。
-8. **K8s 實戰複習與故障排查（Quiz ＋ 閃卡 ＋ 排查手冊）**
-   - 內建 27 題 Kubernetes 核心架構定義、網路／儲存／RBAC 與線上真實故障排查 SOP（`CrashLoopBackOff`、`OOMKilled`、`Pending`、`ImagePullBackOff`、Service Endpoints、Node `NotReady`、DNS、Ingress 502/504 等），均附分步排查與一鍵複製 `kubectl` 指令。
-   - 支援**隨堂測驗**（隨機亂序選項、專攻錯題）、**閃卡記憶**（熟練度分級同步）與**自訂題目／排查筆記**，並整合進 `⌘K` 全域搜尋與離線 PWA 快取。
+8. **技術溫習區與 K8s 實戰測驗（結構化溫習 ＋ 對照總表 ＋ 多科目擴展）**
+   - **結構化溫習區**：內建 K8s 六大高頻對照總表（Workload、Service/Ingress、三大 Probe、QoS 驅逐、排程策略、8 大故障速查 SOP）、今日待溫與錯題弱點集中區、**遮罩默背模式（Active Recall）**、每題專屬**個人記憶口訣備註**與間隔重複打卡（1／3／7／14／30 天自動排程）。
+   - **多科目擴展**：內建 Kubernetes（27 題）與範例科目（Linux 與網路排查），可自由新增 AWS、Docker、系統設計、英文等任意溫習科目與筆記／考題。
+   - **隨堂測驗、閃卡記憶與排查手冊**：完整整合至 `⌘K` 全域搜尋、離線 PWA 快取與 AES-256-GCM Secret Gist 加密同步。
 9. **完全離線 PWA、私人 Secret Gist 加密同步與跨裝置防覆蓋**
    - 本機 `LocalStorage` ＋ Service Worker（[sw.js](sw.js)）快取，斷網／搭地鐵／飛航模式皆可照常操作，恢復連線後自動同步。
    - **AES-256-GCM 端對端加密（PBKDF2-SHA256 210,000 次）**：資料先在瀏覽器加密為亂碼才同步至私人 Secret Gist，亦支援加密 JSON 匯出／匯入。

@@ -1,6 +1,5 @@
 /* ==========================================================================
-   View: K8s Practice & Troubleshooting Trainer (K8s 實戰複習與排查測驗)
-   Modes: Quiz (測驗) | Flashcard (閃卡) | Playbook & Custom Cards (排查手冊)
+   View: Tech Study Hub & K8s Trainer (溫習區・對照總表・多科目・測驗・閃卡)
    ========================================================================== */
 
 (function (global) {
@@ -9,18 +8,24 @@
   const LWD = (global.LWD = global.LWD || {});
 
   var ui = {
-    mode: 'quiz', // quiz | flashcard | playbook
+    subjectId: 'k8s', // 'k8s' | custom subject id
+    mode: 'study', // study | quiz | flashcard | playbook
     category: 'all',
     query: '',
+    // Study Hub state
+    activeRecallMask: false,
+    revealedMaskIds: {}, // cardId -> boolean (when activeRecallMask is ON)
+    activeSheetId: 'cs_incidents', // default to On-call incident table or toggleable
+    editingMnemonicId: null,
     // Quiz session state
     quizQueue: [],
     quizIndex: 0,
-    quizSelectedIdx: null, // index into shuffledOptions
-    quizShuffledOptions: [], // [{ text, isCorrect }]
+    quizSelectedIdx: null,
+    quizShuffledOptions: [],
     quizCorrectCount: 0,
     quizWrongIds: [],
     quizFinished: false,
-    quizScope: 'random10', // random10 | weak | all
+    quizScope: 'random10',
     // Flashcard session state
     flashQueue: [],
     flashIndex: 0,
@@ -29,22 +34,59 @@
     expandedIds: {}
   };
 
+  function getK8sState() {
+    var k = LWD.store.getState().k8s;
+    return k || { progress: {}, mnemonics: {}, subjects: [], customCards: [] };
+  }
+
+  function getSubjects() {
+    var builtIn = [{
+      id: 'k8s',
+      name: 'Kubernetes',
+      description: 'K8s 核心架構定義、網路儲存 RBAC、6 大高頻對照表與 11 大線上故障排查 SOP',
+      builtIn: true
+    }];
+    var customs = (getK8sState().subjects || []).map(function (s) {
+      return Object.assign({}, s, { builtIn: false });
+    });
+    return builtIn.concat(customs);
+  }
+
   function getAllCards() {
-    var builtIn = Array.isArray(LWD.K8S_BANK) ? LWD.K8S_BANK : [];
-    var custom = (LWD.store.getState().k8s && Array.isArray(LWD.store.getState().k8s.customCards))
-      ? LWD.store.getState().k8s.customCards
-      : [];
+    var builtIn = (Array.isArray(LWD.K8S_BANK) ? LWD.K8S_BANK : []).map(function (c) {
+      return Object.assign({ subjectId: 'k8s' }, c);
+    });
+    var custom = (getK8sState().customCards || []).map(function (c) {
+      return Object.assign({ subjectId: 'k8s' }, c);
+    });
     return custom.concat(builtIn);
   }
 
+  function getCardsForSubject(subjId) {
+    var target = subjId || ui.subjectId || 'k8s';
+    return getAllCards().filter(function (c) { return (c.subjectId || 'k8s') === target; });
+  }
+
   function getProgressMap() {
-    var k8s = LWD.store.getState().k8s;
-    return (k8s && k8s.progress) ? k8s.progress : {};
+    return getK8sState().progress || {};
+  }
+
+  function getMnemonicsMap() {
+    return getK8sState().mnemonics || {};
   }
 
   function getCardProgress(cardId) {
     var p = getProgressMap()[cardId];
-    return p || { mastery: 'unseen', rightCount: 0, wrongCount: 0, lastReviewedAt: null };
+    return p || { mastery: 'unseen', rightCount: 0, wrongCount: 0, intervalDays: 0, nextReviewDate: '', lastReviewedAt: null };
+  }
+
+  function isCardDueOrWeak(cardId) {
+    var pr = getCardProgress(cardId);
+    var today = LWD.utils.todayStr();
+    if (pr.mastery === 'learning') return true;
+    if (pr.wrongCount > pr.rightCount) return true;
+    if (pr.nextReviewDate && pr.nextReviewDate <= today) return true;
+    return false;
   }
 
   function shuffle(arr) {
@@ -64,10 +106,16 @@
     return found ? found.label : catId;
   }
 
-  function masteryBadge(mastery) {
-    if (mastery === 'mastered') return '<span class="badge badge-green">已熟練</span>';
-    if (mastery === 'learning') return '<span class="badge badge-amber">加強複習</span>';
-    return '<span class="badge badge-neutral">未測驗</span>';
+  function masteryBadge(pr) {
+    var today = LWD.utils.todayStr();
+    if (pr.nextReviewDate && pr.nextReviewDate <= today && pr.mastery === 'mastered') {
+      return '<span class="badge badge-amber">今日到期複習</span>';
+    }
+    if (pr.mastery === 'mastered') {
+      return '<span class="badge badge-green">已熟練' + (pr.nextReviewDate ? '・' + LWD.utils.formatShortMD(pr.nextReviewDate) + ' 再溫' : '') + '</span>';
+    }
+    if (pr.mastery === 'learning') return '<span class="badge badge-amber">加強複習</span>';
+    return '<span class="badge badge-neutral">未溫習</span>';
   }
 
   function prepareQuizOptions(card) {
@@ -78,10 +126,10 @@
   }
 
   function startQuizSession(scopeOverride, specificIds) {
-    var all = getAllCards().filter(function (c) {
+    var subjectCards = getCardsForSubject(ui.subjectId).filter(function (c) {
       return Array.isArray(c.options) && c.options.length >= 2;
     });
-    var pool = all.filter(function (c) {
+    var pool = subjectCards.filter(function (c) {
       return ui.category === 'all' || c.category === ui.category;
     });
     var scope = scopeOverride || ui.quizScope;
@@ -89,12 +137,11 @@
 
     var selected;
     if (Array.isArray(specificIds) && specificIds.length > 0) {
-      selected = all.filter(function (c) { return specificIds.indexOf(c.id) >= 0; });
-    } else if (scope === 'weak') {
-      selected = pool.filter(function (c) {
-        var pr = getCardProgress(c.id);
-        return pr.mastery !== 'mastered' || pr.wrongCount > pr.rightCount;
+      selected = getAllCards().filter(function (c) {
+        return specificIds.indexOf(c.id) >= 0 && Array.isArray(c.options) && c.options.length >= 2;
       });
+    } else if (scope === 'weak') {
+      selected = pool.filter(function (c) { return isCardDueOrWeak(c.id) || getCardProgress(c.id).mastery !== 'mastered'; });
       if (selected.length === 0) selected = pool;
       selected = shuffle(selected);
     } else if (scope === 'all') {
@@ -113,24 +160,64 @@
   }
 
   function startFlashSession() {
-    var pool = getAllCards().filter(function (c) {
+    var pool = getCardsForSubject(ui.subjectId).filter(function (c) {
       return ui.category === 'all' || c.category === ui.category;
     });
-    // Prioritize learning & unseen cards first, then mastered
-    var weak = shuffle(pool.filter(function (c) { return getCardProgress(c.id).mastery === 'learning'; }));
-    var unseen = shuffle(pool.filter(function (c) { return getCardProgress(c.id).mastery === 'unseen'; }));
-    var mastered = shuffle(pool.filter(function (c) { return getCardProgress(c.id).mastery === 'mastered'; }));
-    ui.flashQueue = weak.concat(unseen).concat(mastered).map(function (c) { return c.id; });
+    var due = shuffle(pool.filter(function (c) { return isCardDueOrWeak(c.id); }));
+    var dueSet = new Set(due.map(function (c) { return c.id; }));
+    var unseen = shuffle(pool.filter(function (c) { return !dueSet.has(c.id) && getCardProgress(c.id).mastery === 'unseen'; }));
+    var mastered = shuffle(pool.filter(function (c) { return !dueSet.has(c.id) && getCardProgress(c.id).mastery === 'mastered'; }));
+    ui.flashQueue = due.concat(unseen).concat(mastered).map(function (c) { return c.id; });
     ui.flashIndex = 0;
     ui.flashFlipped = false;
   }
 
-  function renderRunbookDetailsHtml(card) {
+  function renderMnemonicBoxHtml(cardId) {
+    var u = LWD.utils;
+    var note = getMnemonicsMap()[cardId] || '';
+    var isEditing = ui.editingMnemonicId === cardId;
+
+    if (isEditing) {
+      return (
+        '<div class="k8s-mnemonic-edit">' +
+          '<div class="k8s-section-label">個人記憶口訣／踩坑備註（自動同步至 Secret Gist）</div>' +
+          '<textarea class="textarea" data-mnemonic-input="' + u.escapeHtml(cardId) + '" style="min-height:60px;font-size:12.5px;" placeholder="寫下幫助自己秒記的口訣、真實踩坑案例或重點提示...">' + u.escapeHtml(note) + '</textarea>' +
+          '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-mnemonic-cancel>取消</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-mnemonic-save="' + u.escapeHtml(cardId) + '">儲存口訣</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (note) {
+      return (
+        '<div class="k8s-mnemonic-note">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px;">' +
+            '<span class="k8s-mnemonic-label">' + u.icon('lightbulb', 12) + ' 我的記憶口訣</span>' +
+            '<button type="button" class="btn btn-ghost btn-sm" style="height:22px;padding:0 6px;font-size:11.5px;" data-mnemonic-open="' + u.escapeHtml(cardId) + '">編輯</button>' +
+          '</div>' +
+          '<div class="k8s-mnemonic-text">' + u.escapeHtml(note) + '</div>' +
+        '</div>'
+      );
+    }
+
+    return (
+      '<div style="margin-top:6px;">' +
+        '<button type="button" class="btn btn-ghost btn-sm" style="height:26px;font-size:12px;color:var(--text-tertiary);" data-mnemonic-open="' + u.escapeHtml(cardId) + '">' +
+          u.icon('lightbulb', 12) + ' 新增個人記憶口訣／備註' +
+        '</button>' +
+      '</div>'
+    );
+  }
+
+  function renderRunbookDetailsHtml(card, opts) {
     var u = LWD.utils;
     var steps = Array.isArray(card.steps) ? card.steps : [];
     var cmds = Array.isArray(card.commands) ? card.commands : [];
+    var isMasked = Boolean(opts && opts.masked);
 
-    return (
+    var innerHtml =
       '<div class="k8s-runbook">' +
         (card.definition
           ? '<div class="k8s-section-box">' +
@@ -142,37 +229,97 @@
           ? '<div class="k8s-section-box">' +
               '<div class="k8s-section-label">實際排查與處理步驟</div>' +
               '<ol class="k8s-steps-list">' +
-                steps.map(function (st) {
-                  return '<li>' + u.escapeHtml(st) + '</li>';
-                }).join('') +
+                steps.map(function (st) { return '<li>' + u.escapeHtml(st) + '</li>'; }).join('') +
               '</ol>' +
             '</div>'
           : '') +
         (cmds.length > 0
           ? '<div class="k8s-section-box">' +
-              '<div class="k8s-section-label">常用 kubectl 指令（點擊複製）</div>' +
+              '<div class="k8s-section-label">常用指令（點擊複製）</div>' +
               '<div class="k8s-cmd-list">' +
                 cmds.map(function (cmd) {
                   return (
                     '<div class="k8s-cmd-row">' +
                       '<code class="k8s-cmd-code">' + u.escapeHtml(cmd) + '</code>' +
-                      '<button type="button" class="icon-btn" data-copy-cmd="' + u.escapeHtml(cmd) + '" title="複製指令" aria-label="複製 kubectl 指令">' + u.icon('copy', 13) + '</button>' +
+                      '<button type="button" class="icon-btn" data-copy-cmd="' + u.escapeHtml(cmd) + '" title="複製指令" aria-label="複製指令">' + u.icon('copy', 13) + '</button>' +
                     '</div>'
                   );
                 }).join('') +
               '</div>' +
             '</div>'
           : '') +
-      '</div>'
-    );
+      '</div>';
+
+    if (isMasked) {
+      return (
+        '<div class="recall-mask-wrap" data-unmask-card="' + u.escapeHtml(card.id) + '">' +
+          '<div class="recall-mask-blur" aria-hidden="true">' + innerHtml + '</div>' +
+          '<button type="button" class="recall-mask-overlay">' +
+            u.icon('eye', 15) + ' <span>遮罩默背中 — 點擊揭曉定義、排查步驟與指令</span>' +
+          '</button>' +
+        '</div>'
+      );
+    }
+
+    return innerHtml + renderMnemonicBoxHtml(card.id);
+  }
+
+  /* ========================================================================
+     Modals: Subject Editor & Custom Card Editor
+     ======================================================================== */
+  function openSubjectEditor(existing) {
+    var u = LWD.utils;
+    var isEdit = Boolean(existing);
+    var s = existing || { name: '', description: '' };
+
+    LWD.modals.open({
+      title: isEdit ? '編輯溫習科目' : '新增自訂溫習科目',
+      bodyHtml:
+        '<form id="subject-editor-form">' +
+          '<div class="form-group">' +
+            '<label class="form-label" for="sf-name">科目名稱 *</label>' +
+            '<input type="text" class="input" id="sf-name" required placeholder="例如：AWS Cloud、Docker、系統設計、面試題庫" value="' + u.escapeHtml(s.name) + '">' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label class="form-label" for="sf-desc">簡介說明（選填）</label>' +
+            '<textarea class="textarea" id="sf-desc" style="min-height:70px;" placeholder="這個科目的溫習目標或備考範圍...">' + u.escapeHtml(s.description) + '</textarea>' +
+          '</div>' +
+        '</form>',
+      footerHtml:
+        '<button type="button" class="btn btn-secondary" data-modal-close>取消</button>' +
+        '<button type="submit" form="subject-editor-form" class="btn btn-primary">' + (isEdit ? '儲存科目' : '建立科目') + '</button>',
+      onMount: function (root) {
+        root.querySelector('#subject-editor-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          var name = root.querySelector('#sf-name').value.trim();
+          if (!name) return;
+          var payload = {
+            name: name,
+            description: root.querySelector('#sf-desc').value.trim()
+          };
+          if (isEdit) {
+            LWD.store.updateStudySubject(existing.id, payload);
+            u.toast('已更新溫習科目', 'success');
+          } else {
+            var created = LWD.store.addStudySubject(payload);
+            ui.subjectId = created.id;
+            ui.mode = 'study';
+            u.toast('已建立新科目「' + created.name + '」', 'success');
+          }
+          LWD.modals.close();
+        });
+      }
+    });
   }
 
   function openCustomCardEditor(existing) {
     var u = LWD.utils;
     var isEdit = Boolean(existing);
+    var subjects = getSubjects();
     var c = existing || {
+      subjectId: ui.subjectId || 'k8s',
       category: 'troubleshooting',
-      difficulty: '實戰',
+      difficulty: '自訂',
       title: '',
       question: '',
       options: ['', '', '', ''],
@@ -185,14 +332,18 @@
     while (opts.length < 4) opts.push('');
 
     LWD.modals.open({
-      title: isEdit ? '編輯自訂 K8s 知識卡' : '新增自訂 K8s 知識／排查題目',
+      title: isEdit ? '編輯溫習筆記／題目' : '新增溫習筆記／自訂考題',
       large: true,
       bodyHtml:
         '<form id="k8s-card-form">' +
           '<div class="form-row-3" style="margin-bottom:14px;">' +
-            '<div class="form-group" style="margin:0;grid-column:span 2;">' +
-              '<label class="form-label" for="kf-title">主題／事故名稱 *</label>' +
-              '<input type="text" class="input" id="kf-title" required placeholder="例如：Istio Sidecar 注入失敗排查" value="' + u.escapeHtml(c.title) + '">' +
+            '<div class="form-group" style="margin:0;">' +
+              '<label class="form-label" for="kf-subj">所屬科目</label>' +
+              '<select class="select" id="kf-subj">' +
+                subjects.map(function (s) {
+                  return '<option value="' + u.escapeHtml(s.id) + '" ' + ((c.subjectId || 'k8s') === s.id ? 'selected' : '') + '>' + u.escapeHtml(s.name) + '</option>';
+                }).join('') +
+              '</select>' +
             '</div>' +
             '<div class="form-group" style="margin:0;">' +
               '<label class="form-label" for="kf-cat">分類</label>' +
@@ -203,25 +354,33 @@
                 '<option value="storage_rbac" ' + (c.category === 'storage_rbac' ? 'selected' : '') + '>儲存與安全 RBAC</option>' +
               '</select>' +
             '</div>' +
+            '<div class="form-group" style="margin:0;">' +
+              '<label class="form-label" for="kf-diff">難度標籤</label>' +
+              '<input type="text" class="input" id="kf-diff" placeholder="基礎 / 進階 / 實戰" value="' + u.escapeHtml(c.difficulty || '實戰') + '">' +
+            '</div>' +
           '</div>' +
           '<div class="form-group">' +
-            '<label class="form-label" for="kf-question">考題題目（測驗與閃卡正面）*</label>' +
-            '<textarea class="textarea" id="kf-question" required style="min-height:60px;" placeholder="輸入你想考自己的情境問題或觀念題...">' + u.escapeHtml(c.question) + '</textarea>' +
+            '<label class="form-label" for="kf-title">主題／概念／事故標題 *</label>' +
+            '<input type="text" class="input" id="kf-title" required placeholder="例如：Istio Sidecar 注入失敗、AWS IAM Role 信任策略" value="' + u.escapeHtml(c.title) + '">' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label class="form-label" for="kf-question">自我提問／考題題目 *</label>' +
+            '<textarea class="textarea" id="kf-question" required style="min-height:58px;" placeholder="輸入你想考自己的問題或線上故障情境...">' + u.escapeHtml(c.question) + '</textarea>' +
           '</div>' +
           '<div class="form-group">' +
             '<label class="form-label" for="kf-def">核心定義與解析 *</label>' +
-            '<textarea class="textarea" id="kf-def" required style="min-height:70px;" placeholder="簡明扼要的核心原理或根因說明...">' + u.escapeHtml(c.definition) + '</textarea>' +
+            '<textarea class="textarea" id="kf-def" required style="min-height:68px;" placeholder="簡明扼要的核心原理、結論或根因...">' + u.escapeHtml(c.definition) + '</textarea>' +
           '</div>' +
           '<div class="form-group">' +
-            '<label class="form-label" for="kf-steps">實際排查步驟（每行一步）</label>' +
-            '<textarea class="textarea" id="kf-steps" style="min-height:85px;" placeholder="第一步：kubectl describe ...&#10;第二步：檢查日誌 ...">' + u.escapeHtml((c.steps || []).join('\n')) + '</textarea>' +
+            '<label class="form-label" for="kf-steps">實際排查或重點步驟（每行一步，選填）</label>' +
+            '<textarea class="textarea" id="kf-steps" style="min-height:80px;" placeholder="第一步：...&#10;第二步：...">' + u.escapeHtml((c.steps || []).join('\n')) + '</textarea>' +
           '</div>' +
           '<div class="form-group">' +
-            '<label class="form-label" for="kf-cmds">常用 kubectl 指令（每行一條）</label>' +
-            '<textarea class="textarea mono" id="kf-cmds" style="min-height:60px;font-size:12.5px;" placeholder="kubectl describe pod <pod> -n <ns>">' + u.escapeHtml((c.commands || []).join('\n')) + '</textarea>' +
+            '<label class="form-label" for="kf-cmds">常用指令／語法（每行一條，選填）</label>' +
+            '<textarea class="textarea mono" id="kf-cmds" style="min-height:56px;font-size:12.5px;" placeholder="kubectl ... / aws ... / ss -tulpn">' + u.escapeHtml((c.commands || []).join('\n')) + '</textarea>' +
           '</div>' +
           '<div class="sync-section" style="margin-top:10px;margin-bottom:0;">' +
-            '<div class="sync-section-title" style="margin-bottom:6px;"><span>選擇題選項（選填：填寫至少 2 項即可加入隨堂測驗）</span></div>' +
+            '<div class="sync-section-title" style="margin-bottom:6px;"><span>隨堂測驗選項（選填：填寫至少 2 項即可加入選擇題測驗）</span></div>' +
             '<div class="form-group" style="margin-bottom:8px;">' +
               '<input type="text" class="input" id="kf-opt-0" placeholder="選項 1（請填入「正確答案」）" value="' + u.escapeHtml(opts[0]) + '">' +
             '</div>' +
@@ -229,14 +388,14 @@
               '<input type="text" class="input" id="kf-opt-1" placeholder="選項 2（干擾選項）" value="' + u.escapeHtml(opts[1]) + '">' +
             '</div>' +
             '<div class="form-row">' +
-              '<input type="text" class="input" id="kf-opt-2" placeholder="選項 3（干擾選項，選填）" value="' + u.escapeHtml(opts[2]) + '">' +
-              '<input type="text" class="input" id="kf-opt-3" placeholder="選項 4（干擾選項，選填）" value="' + u.escapeHtml(opts[3]) + '">' +
+              '<input type="text" class="input" id="kf-opt-2" placeholder="選項 3（選填）" value="' + u.escapeHtml(opts[2]) + '">' +
+              '<input type="text" class="input" id="kf-opt-3" placeholder="選項 4（選填）" value="' + u.escapeHtml(opts[3]) + '">' +
             '</div>' +
           '</div>' +
         '</form>',
       footerHtml:
         '<button type="button" class="btn btn-secondary" data-modal-close>取消</button>' +
-        '<button type="submit" form="k8s-card-form" class="btn btn-primary">' + (isEdit ? '儲存變更' : '建立知識卡') + '</button>',
+        '<button type="submit" form="k8s-card-form" class="btn btn-primary">' + (isEdit ? '儲存變更' : '建立筆記／題目') + '</button>',
       onMount: function (root) {
         root.querySelector('#k8s-card-form').addEventListener('submit', function (e) {
           e.preventDefault();
@@ -249,27 +408,26 @@
             return root.querySelector('#kf-opt-' + i).value.trim();
           }).filter(Boolean);
 
-          var steps = root.querySelector('#kf-steps').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
-          var commands = root.querySelector('#kf-cmds').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
-
           var payload = {
+            subjectId: root.querySelector('#kf-subj').value,
             category: root.querySelector('#kf-cat').value,
-            difficulty: '自訂',
+            difficulty: root.querySelector('#kf-diff').value.trim() || '自訂',
             title: title,
             question: question,
             definition: definition,
-            steps: steps,
-            commands: commands,
+            steps: root.querySelector('#kf-steps').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean),
+            commands: root.querySelector('#kf-cmds').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean),
             options: rawOpts.length >= 2 ? rawOpts : [],
             answerIndex: 0
           };
 
           if (isEdit) {
             LWD.store.updateCustomK8sCard(existing.id, payload);
-            u.toast('已更新自訂 K8s 知識卡', 'success');
+            u.toast('已更新溫習筆記', 'success');
           } else {
             LWD.store.addCustomK8sCard(payload);
-            u.toast('已新增自訂 K8s 知識卡', 'success');
+            ui.subjectId = payload.subjectId;
+            u.toast('已新增溫習筆記', 'success');
           }
           LWD.modals.close();
         });
@@ -277,14 +435,176 @@
     });
   }
 
-  function renderQuizModeHtml(allCards) {
+  /* ========================================================================
+     Tab 1: Structured Study Hub (溫習區：對照總表 + 錯題弱點 + 遮罩默背 + 個人口訣)
+     ======================================================================== */
+  function renderStudyHubHtml(subjectCards, activeSubject) {
+    var u = LWD.utils;
+    var isK8s = activeSubject.id === 'k8s';
+    var sheets = isK8s && Array.isArray(LWD.K8S_CHEATSHEETS) ? LWD.K8S_CHEATSHEETS : [];
+    var activeSheet = sheets.find(function (s) { return s.id === ui.activeSheetId; }) || sheets[0];
+
+    var dueOrWeak = subjectCards.filter(function (c) { return isCardDueOrWeak(c.id); });
+    var filteredCards = subjectCards.filter(function (c) {
+      if (ui.category !== 'all' && c.category !== ui.category) return false;
+      if (ui.query.trim()) {
+        var q = ui.query.trim().toLowerCase();
+        var mnem = getMnemonicsMap()[c.id] || '';
+        var hay = [c.title, c.question, c.definition, mnem, (c.steps || []).join(' '), (c.commands || []).join(' ')].join(' ').toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    var cheatSheetSection = isK8s && activeSheet
+      ? '<section class="surface-panel study-cheatsheet-panel">' +
+          '<div class="panel-header" style="flex-wrap:wrap;gap:8px;">' +
+            '<h2 class="panel-title">' + u.icon('book-open', 15) + ' K8s 六大高頻核心對照總表（Cheat Sheets）</h2>' +
+            '<span class="form-hint">面試・CKA・On-call 一頁速查</span>' +
+          '</div>' +
+          '<div class="cheatsheet-tabs">' +
+            sheets.map(function (sh) {
+              return (
+                '<button type="button" class="tag-pill ' + (sh.id === activeSheet.id ? 'active' : '') + '" data-select-sheet="' + u.escapeHtml(sh.id) + '">' +
+                  u.escapeHtml(sh.title.replace(/^\d+\.\s*/, '').split('（')[0]) +
+                '</button>'
+              );
+            }).join('') +
+          '</div>' +
+          '<div class="panel-body">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
+              '<strong style="font-size:14px;color:var(--text-primary);">' + u.escapeHtml(activeSheet.title) + '</strong>' +
+              '<span class="badge badge-blue">' + u.escapeHtml(activeSheet.tag) + '</span>' +
+            '</div>' +
+            '<div class="cheatsheet-table-wrap">' +
+              '<table class="cheatsheet-table">' +
+                '<thead><tr>' + activeSheet.columns.map(function (col) { return '<th>' + u.escapeHtml(col) + '</th>'; }).join('') + '</tr></thead>' +
+                '<tbody>' +
+                  activeSheet.rows.map(function (row) {
+                    return '<tr>' + row.map(function (cell, idx) {
+                      return '<td class="' + (idx === 0 ? 'cs-col-key' : '') + '">' + u.escapeHtml(cell) + '</td>';
+                    }).join('') + '</tr>';
+                  }).join('') +
+                '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>' +
+        '</section>'
+      : '';
+
+    var weakSection =
+      '<section class="surface-panel study-weak-panel">' +
+        '<div class="panel-header" style="flex-wrap:wrap;gap:8px;">' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '<h2 class="panel-title">' + u.icon('flame', 15) + ' 今日待溫習與弱點集中區</h2>' +
+            '<span class="badge ' + (dueOrWeak.length > 0 ? 'badge-amber' : 'badge-green') + ' tabular">' + dueOrWeak.length + ' 題待溫</span>' +
+          '</div>' +
+          (dueOrWeak.length > 0
+            ? '<button type="button" class="btn btn-primary btn-sm" id="study-quiz-weak-btn">' + u.icon('terminal', 13) + ' 立刻只考這些弱點題</button>'
+            : '<span class="form-hint">目前沒有待重溫的錯題或到期卡片，保持得很好！</span>') +
+        '</div>' +
+        (dueOrWeak.length > 0
+          ? '<div class="panel-body-flush">' +
+              dueOrWeak.slice(0, 6).map(function (c) {
+                var pr = getCardProgress(c.id);
+                return (
+                  '<div class="study-weak-row" data-jump-study-card="' + u.escapeHtml(c.id) + '">' +
+                    '<div style="min-width:0;flex:1;">' +
+                      '<div class="task-title-line">' +
+                        '<span class="task-title">' + u.escapeHtml(c.title) + '</span>' +
+                        masteryBadge(pr) +
+                      '</div>' +
+                      '<p class="task-desc">' + u.escapeHtml(c.question) + '</p>' +
+                    '</div>' +
+                    '<span class="btn btn-ghost btn-sm">展開溫習 ' + u.icon('arrow-right', 12) + '</span>' +
+                  '</div>'
+                );
+              }).join('') +
+            '</div>'
+          : '') +
+      '</section>';
+
+    return (
+      '<div class="study-hub-stack">' +
+        weakSection +
+        cheatSheetSection +
+        '<section class="study-cards-section">' +
+          '<div class="study-cards-toolbar">' +
+            '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+              '<h2 style="margin:0;font-size:15.5px;font-weight:600;">' + u.escapeHtml(activeSubject.name) + ' 重點溫習清單（' + filteredCards.length + '）</h2>' +
+              '<label class="checkbox-row recall-toggle-pill">' +
+                '<input type="checkbox" id="study-mask-toggle" ' + (ui.activeRecallMask ? 'checked' : '') + '>' +
+                '<span>' + u.icon('eye-off', 13) + ' 遮罩默背模式（隱藏答案，點擊揭曉）</span>' +
+              '</label>' +
+            '</div>' +
+            '<div class="search-box" style="max-width:280px;">' +
+              '<span class="search-box-icon">' + u.icon('search', 15) + '</span>' +
+              '<input type="search" class="input" id="study-search" placeholder="篩選重點、口訣或指令..." value="' + u.escapeHtml(ui.query) + '">' +
+            '</div>' +
+          '</div>' +
+
+          (filteredCards.length === 0
+            ? '<div class="surface-panel"><div class="empty-state">' +
+                '<p class="empty-state-title">此科目尚無溫習卡片</p>' +
+                '<p class="empty-state-desc">點擊右上角「新增筆記／題目」開始累積這個科目的重點與實戰排查步驟。</p>' +
+                '<button type="button" class="btn btn-primary btn-sm" id="study-empty-add">' + u.icon('plus', 14) + ' 新增第一張溫習卡</button>' +
+              '</div></div>'
+            : '<div class="study-card-list" id="study-card-list">' +
+                filteredCards.map(function (c) {
+                  var pr = getCardProgress(c.id);
+                  var isCustom = c.id.indexOf('k8s_custom_') === 0;
+                  var isMasked = ui.activeRecallMask && !ui.revealedMaskIds[c.id];
+                  return (
+                    '<article class="study-note-card" id="study-card-' + u.escapeHtml(c.id) + '">' +
+                      '<div class="study-note-head">' +
+                        '<div style="min-width:0;flex:1;">' +
+                          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">' +
+                            '<span class="badge badge-blue">' + u.escapeHtml(categoryLabel(c.category)) + '</span>' +
+                            '<span class="badge badge-neutral">' + u.escapeHtml(c.difficulty || '實戰') + '</span>' +
+                            masteryBadge(pr) +
+                          '</div>' +
+                          '<h3 class="study-note-title">' + u.escapeHtml(c.title) + '</h3>' +
+                          '<p class="study-note-q">' + u.escapeHtml(c.question) + '</p>' +
+                        '</div>' +
+                        (isCustom
+                          ? '<div style="display:flex;gap:2px;flex-shrink:0;">' +
+                              '<button type="button" class="icon-btn" data-edit-k8s="' + u.escapeHtml(c.id) + '" title="編輯" aria-label="編輯卡片">' + u.icon('edit', 14) + '</button>' +
+                              '<button type="button" class="icon-btn danger" data-del-k8s="' + u.escapeHtml(c.id) + '" title="刪除" aria-label="刪除卡片">' + u.icon('trash', 14) + '</button>' +
+                            '</div>'
+                          : '') +
+                      '</div>' +
+
+                      renderRunbookDetailsHtml(c, { masked: isMasked }) +
+
+                      '<div class="study-sr-footer">' +
+                        '<span class="form-hint">間隔重複溫習打卡：</span>' +
+                        '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                          '<button type="button" class="btn btn-secondary btn-sm" data-sr-rate="' + u.escapeHtml(c.id) + '" data-sr-mastery="learning" data-sr-days="1">明天再溫 (1天)</button>' +
+                          '<button type="button" class="btn btn-secondary btn-sm" data-sr-rate="' + u.escapeHtml(c.id) + '" data-sr-mastery="learning" data-sr-days="3">模糊 (3天)</button>' +
+                          '<button type="button" class="btn btn-primary btn-sm" data-sr-rate="' + u.escapeHtml(c.id) + '" data-sr-mastery="mastered" data-sr-days="0">' + u.icon('check', 13) + ' 已記牢</button>' +
+                        '</div>' +
+                      '</div>' +
+                    '</article>'
+                  );
+                }).join('') +
+              '</div>') +
+        '</section>' +
+      '</div>'
+    );
+  }
+
+  /* ========================================================================
+     Tab 2: Quiz Mode (隨堂測驗)
+     ======================================================================== */
+  function renderQuizModeHtml(subjectCards) {
     var u = LWD.utils;
     if (ui.quizQueue.length === 0) {
       return (
         '<div class="surface-panel"><div class="empty-state">' +
           '<div class="empty-state-icon">' + u.icon('terminal', 18) + '</div>' +
-          '<p class="empty-state-title">此篩選條件下尚無可測驗題目</p>' +
-          '<button type="button" class="btn btn-primary btn-sm" id="k8s-restart-quiz">重新開始測驗</button>' +
+          '<p class="empty-state-title">此科目或分類下尚無附帶選項的測驗題</p>' +
+          '<p class="empty-state-desc">可在「新增筆記／題目」填寫 2～4 個選項，或切換至「溫習區／閃卡記憶」複習。</p>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="k8s-restart-quiz">重新抽題</button>' +
         '</div></div>'
       );
     }
@@ -297,26 +617,26 @@
           '<div class="k8s-finish-score tabular">' + ui.quizCorrectCount + ' / ' + total + '</div>' +
           '<h2 class="k8s-finish-title">本輪測驗完成・正確率 ' + acc + '%</h2>' +
           '<p class="page-subtitle" style="margin-bottom:18px;">' +
-            (acc >= 85 ? '非常紮實！這批 K8s 觀念與排查步驟已經掌握得很好。' :
+            (acc >= 85 ? '非常紮實！這批觀念與排查步驟已經掌握得很好。' :
               acc >= 60 ? '表現不錯！建議把答錯的題目點進去重練一次加深肌肉記憶。' :
-              '剛好抓出知識盲區！點擊下方「專攻本輪錯題」複習排查步驟最有效。') +
+              '剛好抓出知識盲區！點擊下方「只重練本輪錯題」複習排查步驟最有效。') +
           '</p>' +
           '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
             (ui.quizWrongIds.length > 0
               ? '<button type="button" class="btn btn-primary" id="k8s-retry-wrong">' + u.icon('repeat', 14) + ' 只重練本輪錯題（' + ui.quizWrongIds.length + ' 題）</button>'
               : '') +
             '<button type="button" class="btn ' + (ui.quizWrongIds.length > 0 ? 'btn-secondary' : 'btn-primary') + '" id="k8s-restart-quiz">再來一輪測驗</button>' +
-            '<button type="button" class="btn btn-ghost" data-k8s-mode="playbook">檢視完整排查手冊</button>' +
+            '<button type="button" class="btn btn-ghost" data-k8s-mode="study">回到溫習區看總表</button>' +
           '</div>' +
         '</section>'
       );
     }
 
     var cardId = ui.quizQueue[ui.quizIndex];
-    var card = allCards.find(function (c) { return c.id === cardId; });
+    var card = getAllCards().find(function (c) { return c.id === cardId; });
     if (!card) {
       startQuizSession();
-      return renderQuizModeHtml(allCards);
+      return renderQuizModeHtml(subjectCards);
     }
 
     var pr = getCardProgress(card.id);
@@ -330,7 +650,7 @@
           '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">' +
             '<span class="badge badge-blue">' + u.escapeHtml(categoryLabel(card.category)) + '</span>' +
             '<span class="badge badge-neutral">' + u.escapeHtml(card.difficulty || '實戰') + '</span>' +
-            masteryBadge(pr.mastery) +
+            masteryBadge(pr) +
           '</div>' +
           '<span class="mono" style="font-size:12px;color:var(--text-tertiary);">第 ' + (ui.quizIndex + 1) + ' / ' + ui.quizQueue.length + ' 題・答對 ' + ui.quizCorrectCount + '</span>' +
         '</div>' +
@@ -363,12 +683,12 @@
                 '<div class="k8s-verdict ' + (ui.quizShuffledOptions[ui.quizSelectedIdx].isCorrect ? 'verdict-ok' : 'verdict-no') + '">' +
                   (ui.quizShuffledOptions[ui.quizSelectedIdx].isCorrect
                     ? u.icon('check-circle', 16) + ' 回答正確！以下是標準定義與實戰排查步驟：'
-                    : u.icon('x', 16) + ' 答錯了，已自動加入「加強複習」清單！請檢視正解與排查步驟：') +
+                    : u.icon('x', 16) + ' 答錯了，已自動加入「溫習區弱點」清單！請檢視正解與步驟：') +
                 '</div>' +
                 renderRunbookDetailsHtml(card) +
                 '<div class="k8s-quiz-next-bar">' +
                   '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                    '<button type="button" class="btn btn-secondary btn-sm" data-set-mastery="' + u.escapeHtml(card.id) + '" data-mastery-val="learning">標記加強複習</button>' +
+                    '<button type="button" class="btn btn-secondary btn-sm" data-set-mastery="' + u.escapeHtml(card.id) + '" data-mastery-val="learning">加入弱點重溫</button>' +
                     '<button type="button" class="btn btn-secondary btn-sm" data-set-mastery="' + u.escapeHtml(card.id) + '" data-mastery-val="mastered">標記已熟練</button>' +
                   '</div>' +
                   '<button type="button" class="btn btn-primary" id="k8s-quiz-next">' +
@@ -382,21 +702,24 @@
     );
   }
 
-  function renderFlashcardModeHtml(allCards) {
+  /* ========================================================================
+     Tab 3: Flashcard Mode (閃卡記憶)
+     ======================================================================== */
+  function renderFlashcardModeHtml(subjectCards) {
     var u = LWD.utils;
     if (ui.flashQueue.length === 0) {
       return (
         '<div class="surface-panel"><div class="empty-state">' +
-          '<p class="empty-state-title">此分類下暫無閃卡</p>' +
+          '<p class="empty-state-title">此科目分類下暫無閃卡</p>' +
         '</div></div>'
       );
     }
 
     var cardId = ui.flashQueue[ui.flashIndex % ui.flashQueue.length];
-    var card = allCards.find(function (c) { return c.id === cardId; });
+    var card = getAllCards().find(function (c) { return c.id === cardId; });
     if (!card) {
       startFlashSession();
-      return renderFlashcardModeHtml(allCards);
+      return renderFlashcardModeHtml(subjectCards);
     }
     var pr = getCardProgress(card.id);
 
@@ -406,7 +729,7 @@
           '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">' +
             '<span class="badge badge-blue">' + u.escapeHtml(categoryLabel(card.category)) + '</span>' +
             '<span class="badge badge-neutral">' + u.escapeHtml(card.difficulty || '實戰') + '</span>' +
-            masteryBadge(pr.mastery) +
+            masteryBadge(pr) +
           '</div>' +
           '<span class="mono" style="font-size:12px;color:var(--text-tertiary);">閃卡 ' + (ui.flashIndex + 1) + ' / ' + ui.flashQueue.length + '</span>' +
         '</div>' +
@@ -417,17 +740,17 @@
 
           (!ui.flashFlipped
             ? '<div class="k8s-flash-prompt">' +
-                '<p style="margin:0 0 12px;color:var(--text-tertiary);font-size:13px;">先在腦中回想：它的核心定義是什麼？線上遇到時第 1～3 步該下什麼 kubectl 指令？</p>' +
+                '<p style="margin:0 0 12px;color:var(--text-tertiary);font-size:13px;">先在腦中回想核心定義與第 1～3 步排查指令，再翻面核對。</p>' +
                 '<button type="button" class="btn btn-primary" id="k8s-flip-btn">翻面查看定義與排查步驟</button>' +
               '</div>'
             : '<div class="k8s-answer-reveal">' +
                 renderRunbookDetailsHtml(card) +
                 '<div class="k8s-rate-bar">' +
-                  '<span class="form-hint">自我評估掌握程度（自動記錄並同步）：</span>' +
+                  '<span class="form-hint">自我評估並自動排程下次複習日：</span>' +
                   '<div class="k8s-rate-btns">' +
-                    '<button type="button" class="btn btn-danger btn-sm" data-flash-rate="learning" data-card-id="' + u.escapeHtml(card.id) + '">不熟（再練）</button>' +
-                    '<button type="button" class="btn btn-secondary btn-sm" data-flash-rate="learning" data-card-id="' + u.escapeHtml(card.id) + '">有點印象</button>' +
-                    '<button type="button" class="btn btn-primary btn-sm" data-flash-rate="mastered" data-card-id="' + u.escapeHtml(card.id) + '">' + u.icon('check', 14) + ' 已熟練</button>' +
+                    '<button type="button" class="btn btn-danger btn-sm" data-flash-rate="learning" data-flash-days="1" data-card-id="' + u.escapeHtml(card.id) + '">不熟 (明天)</button>' +
+                    '<button type="button" class="btn btn-secondary btn-sm" data-flash-rate="learning" data-flash-days="3" data-card-id="' + u.escapeHtml(card.id) + '">有印象 (3天)</button>' +
+                    '<button type="button" class="btn btn-primary btn-sm" data-flash-rate="mastered" data-flash-days="0" data-card-id="' + u.escapeHtml(card.id) + '">' + u.icon('check', 14) + ' 已熟練</button>' +
                   '</div>' +
                 '</div>' +
               '</div>') +
@@ -442,13 +765,17 @@
     );
   }
 
-  function renderPlaybookModeHtml(allCards) {
+  /* ========================================================================
+     Tab 4: Playbook Accordion (排查手冊與題庫)
+     ======================================================================== */
+  function renderPlaybookModeHtml(subjectCards) {
     var u = LWD.utils;
     var q = ui.query.trim().toLowerCase();
-    var list = allCards.filter(function (c) {
+    var list = subjectCards.filter(function (c) {
       if (ui.category !== 'all' && c.category !== ui.category) return false;
       if (q) {
-        var hay = [c.title, c.question, c.definition, (c.steps || []).join(' '), (c.commands || []).join(' ')].join(' ').toLowerCase();
+        var mnem = getMnemonicsMap()[c.id] || '';
+        var hay = [c.title, c.question, c.definition, mnem, (c.steps || []).join(' '), (c.commands || []).join(' ')].join(' ').toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -457,7 +784,7 @@
     if (list.length === 0) {
       return (
         '<div class="surface-panel"><div class="empty-state">' +
-          '<p class="empty-state-title">找不到符合關鍵字的 K8s 知識或排查手冊</p>' +
+          '<p class="empty-state-title">找不到符合關鍵字的知識或排查手冊</p>' +
         '</div></div>'
       );
     }
@@ -475,7 +802,7 @@
                 '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">' +
                   '<span class="badge badge-blue">' + u.escapeHtml(categoryLabel(c.category)) + '</span>' +
                   '<span class="badge badge-neutral">' + u.escapeHtml(c.difficulty || '實戰') + '</span>' +
-                  masteryBadge(pr.mastery) +
+                  masteryBadge(pr) +
                 '</div>' +
                 '<h3 class="k8s-playbook-title">' + u.escapeHtml(c.title) + '</h3>' +
                 '<p class="k8s-playbook-sub">' + u.escapeHtml(c.question) + '</p>' +
@@ -487,13 +814,13 @@
                   renderRunbookDetailsHtml(c) +
                   '<div class="k8s-playbook-actions">' +
                     '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                      '<button type="button" class="btn btn-secondary btn-sm" data-set-mastery="' + u.escapeHtml(c.id) + '" data-mastery-val="learning">標記加強複習</button>' +
+                      '<button type="button" class="btn btn-secondary btn-sm" data-set-mastery="' + u.escapeHtml(c.id) + '" data-mastery-val="learning">加入弱點重溫</button>' +
                       '<button type="button" class="btn btn-secondary btn-sm" data-set-mastery="' + u.escapeHtml(c.id) + '" data-mastery-val="mastered">標記已熟練</button>' +
                     '</div>' +
                     (isCustom
                       ? '<div style="display:flex;gap:4px;">' +
-                          '<button type="button" class="icon-btn" data-edit-k8s="' + u.escapeHtml(c.id) + '" title="編輯自訂卡片" aria-label="編輯卡片">' + u.icon('edit', 14) + '</button>' +
-                          '<button type="button" class="icon-btn danger" data-del-k8s="' + u.escapeHtml(c.id) + '" title="刪除自訂卡片" aria-label="刪除卡片">' + u.icon('trash', 14) + '</button>' +
+                          '<button type="button" class="icon-btn" data-edit-k8s="' + u.escapeHtml(c.id) + '" title="編輯卡片" aria-label="編輯卡片">' + u.icon('edit', 14) + '</button>' +
+                          '<button type="button" class="icon-btn danger" data-del-k8s="' + u.escapeHtml(c.id) + '" title="刪除卡片" aria-label="刪除卡片">' + u.icon('trash', 14) + '</button>' +
                         '</div>'
                       : '') +
                   '</div>' +
@@ -506,15 +833,23 @@
     );
   }
 
+  /* ========================================================================
+     Main Render
+     ======================================================================== */
   function render(container) {
     var u = LWD.utils;
+    var subjects = getSubjects();
+    var activeSubject = subjects.find(function (s) { return s.id === ui.subjectId; }) || subjects[0];
+    ui.subjectId = activeSubject.id;
+
     var allCards = getAllCards();
+    var subjectCards = getCardsForSubject(activeSubject.id);
     var prog = getProgressMap();
 
-    var masteredCount = allCards.filter(function (c) { return prog[c.id] && prog[c.id].mastery === 'mastered'; }).length;
-    var learningCount = allCards.filter(function (c) { return prog[c.id] && prog[c.id].mastery === 'learning'; }).length;
-    var troubleshootingCount = allCards.filter(function (c) { return c.category === 'troubleshooting'; }).length;
-    var masteryPct = allCards.length > 0 ? Math.round((masteredCount / allCards.length) * 100) : 0;
+    var masteredCount = subjectCards.filter(function (c) { return prog[c.id] && prog[c.id].mastery === 'mastered'; }).length;
+    var dueWeakCount = subjectCards.filter(function (c) { return isCardDueOrWeak(c.id); }).length;
+    var masteryPct = subjectCards.length > 0 ? Math.round((masteredCount / subjectCards.length) * 100) : 0;
+    var mnemonicCount = subjectCards.filter(function (c) { return Boolean(getMnemonicsMap()[c.id]); }).length;
 
     if (ui.mode === 'quiz' && ui.quizQueue.length === 0) startQuizSession();
     if (ui.mode === 'flashcard' && ui.flashQueue.length === 0) startFlashSession();
@@ -522,38 +857,60 @@
     container.innerHTML =
       '<div class="page-header">' +
         '<div class="page-title-group">' +
-          '<h1 class="page-title">K8s 實戰複習與排查</h1>' +
-          '<p class="page-subtitle">隨時考自己 Kubernetes 核心定義、架構差異與線上故障排查 SOP，搭車離線也能刷題。</p>' +
+          '<h1 class="page-title">技術溫習與測驗</h1>' +
+          '<p class="page-subtitle">' + u.escapeHtml(activeSubject.description || '結構化溫習對照總表、遮罩默背、個人記憶口訣與實戰隨堂測驗，離線也能刷題。') + '</p>' +
         '</div>' +
         '<div class="page-actions">' +
-          '<button type="button" class="btn btn-primary" id="k8s-add-custom-btn">' + u.icon('plus', 15) + ' 新增自訂題目</button>' +
+          '<button type="button" class="btn btn-secondary" id="k8s-add-subject-btn">' + u.icon('plus', 14) + ' 新增科目</button>' +
+          '<button type="button" class="btn btn-primary" id="k8s-add-custom-btn">' + u.icon('plus', 15) + ' 新增筆記／題目</button>' +
         '</div>' +
       '</div>' +
 
-      '<section class="habit-summary-row" aria-label="K8s 複習進度摘要">' +
+      // Multi-subject Switcher Bar
+      '<div class="subject-bar" role="tablist" aria-label="切換溫習科目">' +
+        subjects.map(function (s) {
+          var cnt = getCardsForSubject(s.id).length;
+          var isAct = s.id === activeSubject.id;
+          return (
+            '<button type="button" class="subject-pill ' + (isAct ? 'active' : '') + '" data-select-subject="' + u.escapeHtml(s.id) + '" role="tab" aria-selected="' + (isAct ? 'true' : 'false') + '">' +
+              '<span>' + u.escapeHtml(s.name) + '</span>' +
+              '<span class="subject-pill-count tabular">' + cnt + '</span>' +
+            '</button>'
+          );
+        }).join('') +
+        (!activeSubject.builtIn
+          ? '<div style="margin-left:auto;display:inline-flex;gap:4px;">' +
+              '<button type="button" class="icon-btn" id="subj-edit-cur" title="編輯此科目" aria-label="編輯科目">' + u.icon('edit', 14) + '</button>' +
+              '<button type="button" class="icon-btn danger" id="subj-del-cur" title="刪除此科目" aria-label="刪除科目">' + u.icon('trash', 14) + '</button>' +
+            '</div>'
+          : '') +
+      '</div>' +
+
+      '<section class="habit-summary-row" aria-label="溫習進度摘要">' +
         '<div class="habit-stat-box">' +
-          '<div class="metric-label"><span>總掌握進度</span>' + u.icon('terminal', 14) + '</div>' +
-          '<div class="metric-value" style="margin-top:6px;">' + masteredCount + '<span style="font-size:15px;font-weight:500;color:var(--text-tertiary);"> / ' + allCards.length + ' (' + masteryPct + '%)</span></div>' +
+          '<div class="metric-label"><span>本科熟練進度</span>' + u.icon('terminal', 14) + '</div>' +
+          '<div class="metric-value" style="margin-top:6px;">' + masteredCount + '<span style="font-size:15px;font-weight:500;color:var(--text-tertiary);"> / ' + subjectCards.length + ' (' + masteryPct + '%)</span></div>' +
         '</div>' +
         '<div class="habit-stat-box">' +
-          '<div class="metric-label"><span>待加強／錯題</span></div>' +
-          '<div class="metric-value" style="margin-top:6px;' + (learningCount > 0 ? 'color:var(--accent-amber);' : '') + '">' + learningCount + ' <span style="font-size:13px;font-weight:500;color:var(--text-tertiary);">題</span></div>' +
+          '<div class="metric-label"><span>今日待溫／弱點</span></div>' +
+          '<div class="metric-value" style="margin-top:6px;' + (dueWeakCount > 0 ? 'color:var(--accent-amber);' : '') + '">' + dueWeakCount + ' <span style="font-size:13px;font-weight:500;color:var(--text-tertiary);">題</span></div>' +
         '</div>' +
         '<div class="habit-stat-box">' +
-          '<div class="metric-label"><span>實戰排查 SOP</span></div>' +
-          '<div class="metric-value" style="margin-top:6px;">' + troubleshootingCount + ' <span style="font-size:13px;font-weight:500;color:var(--text-tertiary);">個場景</span></div>' +
+          '<div class="metric-label"><span>個人口訣筆記</span></div>' +
+          '<div class="metric-value" style="margin-top:6px;">' + mnemonicCount + ' <span style="font-size:13px;font-weight:500;color:var(--text-tertiary);">則</span></div>' +
         '</div>' +
         '<div class="habit-stat-box">' +
-          '<div class="metric-label"><span>核心觀念題庫</span></div>' +
-          '<div class="metric-value" style="margin-top:6px;">' + (allCards.length - troubleshootingCount) + ' <span style="font-size:13px;font-weight:500;color:var(--text-tertiary);">個定義</span></div>' +
+          '<div class="metric-label"><span>已建立溫習科目</span></div>' +
+          '<div class="metric-value" style="margin-top:6px;">' + subjects.length + ' <span style="font-size:13px;font-weight:500;color:var(--text-tertiary);">科（共 ' + allCards.length + ' 題）</span></div>' +
         '</div>' +
       '</section>' +
 
       '<div class="toolbar" style="justify-content:space-between;">' +
-        '<div class="segmented" role="group" aria-label="練習模式">' +
+        '<div class="segmented" role="group" aria-label="溫習與測驗模式">' +
+          '<button type="button" class="segmented-btn ' + (ui.mode === 'study' ? 'active' : '') + '" data-k8s-mode="study">溫習區</button>' +
           '<button type="button" class="segmented-btn ' + (ui.mode === 'quiz' ? 'active' : '') + '" data-k8s-mode="quiz">隨堂測驗</button>' +
           '<button type="button" class="segmented-btn ' + (ui.mode === 'flashcard' ? 'active' : '') + '" data-k8s-mode="flashcard">閃卡記憶</button>' +
-          '<button type="button" class="segmented-btn ' + (ui.mode === 'playbook' ? 'active' : '') + '" data-k8s-mode="playbook">排查手冊 (' + allCards.length + ')</button>' +
+          '<button type="button" class="segmented-btn ' + (ui.mode === 'playbook' ? 'active' : '') + '" data-k8s-mode="playbook">排查手冊 (' + subjectCards.length + ')</button>' +
         '</div>' +
 
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1;justify-content:flex-end;">' +
@@ -571,7 +928,7 @@
               '<button type="button" class="btn btn-secondary btn-sm" id="k8s-new-round">' + u.icon('repeat', 13) + ' 重新抽題</button>'
             : '') +
           (ui.mode === 'playbook'
-            ? '<div class="search-box" style="max-width:300px;">' +
+            ? '<div class="search-box" style="max-width:280px;">' +
                 '<span class="search-box-icon">' + u.icon('search', 15) + '</span>' +
                 '<input type="search" class="input" id="k8s-search" placeholder="搜尋錯誤如 OOMKilled / DNS / RBAC..." value="' + u.escapeHtml(ui.query) + '">' +
               '</div>'
@@ -580,23 +937,64 @@
       '</div>' +
 
       '<div id="k8s-stage">' +
-        (ui.mode === 'quiz' ? renderQuizModeHtml(allCards) :
-          ui.mode === 'flashcard' ? renderFlashcardModeHtml(allCards) :
-          renderPlaybookModeHtml(allCards)) +
+        (ui.mode === 'study' ? renderStudyHubHtml(subjectCards, activeSubject) :
+          ui.mode === 'quiz' ? renderQuizModeHtml(subjectCards) :
+          ui.mode === 'flashcard' ? renderFlashcardModeHtml(subjectCards) :
+          renderPlaybookModeHtml(subjectCards)) +
       '</div>';
 
-    // Bind global toolbar events
+    // Top-level bindings
+    container.querySelector('#k8s-add-subject-btn').addEventListener('click', function () {
+      openSubjectEditor(null);
+    });
     container.querySelector('#k8s-add-custom-btn').addEventListener('click', function () {
       openCustomCardEditor(null);
     });
+
+    container.querySelectorAll('[data-select-subject]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var nextSubj = btn.getAttribute('data-select-subject');
+        if (nextSubj === ui.subjectId) return;
+        ui.subjectId = nextSubj;
+        ui.category = 'all';
+        ui.query = '';
+        ui.editingMnemonicId = null;
+        startQuizSession();
+        startFlashSession();
+        render(container);
+      });
+    });
+
+    var editSubjBtn = container.querySelector('#subj-edit-cur');
+    if (editSubjBtn) {
+      editSubjBtn.addEventListener('click', function () { openSubjectEditor(activeSubject); });
+    }
+    var delSubjBtn = container.querySelector('#subj-del-cur');
+    if (delSubjBtn) {
+      delSubjBtn.addEventListener('click', async function () {
+        var ok = await LWD.modals.confirm({
+          title: '刪除溫習科目',
+          message: '確定要刪除「' + activeSubject.name + '」及其底下所有筆記與考題嗎？',
+          confirmText: '刪除',
+          danger: true
+        });
+        if (ok) {
+          var idToDel = activeSubject.id;
+          ui.subjectId = 'k8s';
+          LWD.store.deleteStudySubject(idToDel);
+          u.toast('已刪除溫習科目', 'info');
+        }
+      });
+    }
 
     container.querySelectorAll('[data-k8s-mode]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var next = btn.getAttribute('data-k8s-mode');
         if (next === ui.mode) return;
         ui.mode = next;
-        if (ui.mode === 'quiz' && ui.quizQueue.length === 0) startQuizSession();
-        if (ui.mode === 'flashcard' && ui.flashQueue.length === 0) startFlashSession();
+        ui.editingMnemonicId = null;
+        if (ui.mode === 'quiz') startQuizSession();
+        if (ui.mode === 'flashcard') startFlashSession();
         render(container);
       });
     });
@@ -629,7 +1027,7 @@
       searchInput.addEventListener('input', function (e) {
         ui.query = e.target.value;
         var stage = container.querySelector('#k8s-stage');
-        stage.innerHTML = renderPlaybookModeHtml(getAllCards());
+        stage.innerHTML = renderPlaybookModeHtml(getCardsForSubject(ui.subjectId));
         bindStageEvents(stage, container);
       });
     }
@@ -641,18 +1039,129 @@
     var u = LWD.utils;
     var store = LWD.store;
 
-    // Copy kubectl commands
+    // Copy commands
     stage.querySelectorAll('[data-copy-cmd]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         var cmd = btn.getAttribute('data-copy-cmd');
         u.copyToClipboard(cmd).then(function () {
-          u.toast('已複製 kubectl 指令', 'success');
+          u.toast('已複製指令', 'success');
         });
       });
     });
 
-    // Quiz option selection
+    // Study Hub: Cheat Sheet tab switch
+    stage.querySelectorAll('[data-select-sheet]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.activeSheetId = btn.getAttribute('data-select-sheet');
+        render(container);
+      });
+    });
+
+    // Study Hub: Quiz weak/due cards directly
+    var quizWeakBtn = stage.querySelector('#study-quiz-weak-btn');
+    if (quizWeakBtn) {
+      quizWeakBtn.addEventListener('click', function () {
+        var ids = getCardsForSubject(ui.subjectId).filter(function (c) { return isCardDueOrWeak(c.id); }).map(function (c) { return c.id; });
+        ui.mode = 'quiz';
+        startQuizSession('weak', ids);
+        render(container);
+      });
+    }
+
+    // Study Hub: Jump to card in list
+    stage.querySelectorAll('[data-jump-study-card]').forEach(function (row) {
+      row.addEventListener('click', function () {
+        var id = row.getAttribute('data-jump-study-card');
+        var el = document.getElementById('study-card-' + id);
+        if (el && el.scrollIntoView) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.classList.add('study-card-highlight');
+          setTimeout(function () { el.classList.remove('study-card-highlight'); }, 1200);
+        }
+      });
+    });
+
+    // Study Hub: Active Recall Mask toggle & individual unmask
+    var maskToggle = stage.querySelector('#study-mask-toggle');
+    if (maskToggle) {
+      maskToggle.addEventListener('change', function () {
+        ui.activeRecallMask = maskToggle.checked;
+        ui.revealedMaskIds = {};
+        render(container);
+      });
+    }
+
+    stage.querySelectorAll('[data-unmask-card]').forEach(function (wrap) {
+      wrap.addEventListener('click', function () {
+        var id = wrap.getAttribute('data-unmask-card');
+        ui.revealedMaskIds[id] = true;
+        render(container);
+      });
+    });
+
+    // Study Hub: Search inside Study Hub
+    var studySearch = stage.querySelector('#study-search');
+    if (studySearch) {
+      studySearch.addEventListener('input', function (e) {
+        ui.query = e.target.value;
+        var pos = studySearch.selectionStart;
+        render(container);
+        var nextInp = container.querySelector('#study-search');
+        if (nextInp) {
+          nextInp.focus();
+          if (typeof pos === 'number') nextInp.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
+    var studyEmptyAdd = stage.querySelector('#study-empty-add');
+    if (studyEmptyAdd) {
+      studyEmptyAdd.addEventListener('click', function () { openCustomCardEditor(null); });
+    }
+
+    // Study Hub: Spaced Repetition buttons
+    stage.querySelectorAll('[data-sr-rate]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-sr-rate');
+        var mastery = btn.getAttribute('data-sr-mastery');
+        var days = parseInt(btn.getAttribute('data-sr-days'), 10) || 0;
+        var res = store.setK8sCardMastery(id, mastery, days > 0 ? days : undefined);
+        u.toast('已記錄溫習進度，下次建議複習：' + res.nextReviewDate, 'success');
+      });
+    });
+
+    // Personal Mnemonic Note editing
+    stage.querySelectorAll('[data-mnemonic-open]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        ui.editingMnemonicId = btn.getAttribute('data-mnemonic-open');
+        render(container);
+        var ta = container.querySelector('[data-mnemonic-input="' + ui.editingMnemonicId + '"]');
+        if (ta) ta.focus();
+      });
+    });
+
+    stage.querySelectorAll('[data-mnemonic-cancel]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        ui.editingMnemonicId = null;
+        render(container);
+      });
+    });
+
+    stage.querySelectorAll('[data-mnemonic-save]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var id = btn.getAttribute('data-mnemonic-save');
+        var ta = stage.querySelector('[data-mnemonic-input="' + id + '"]');
+        ui.editingMnemonicId = null;
+        store.setK8sMnemonic(id, ta ? ta.value : '');
+        u.toast('已儲存個人記憶口訣', 'success');
+      });
+    });
+
+    // Quiz bindings
     stage.querySelectorAll('[data-quiz-pick]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (ui.quizSelectedIdx !== null) return;
@@ -660,11 +1169,8 @@
         ui.quizSelectedIdx = idx;
         var cardId = ui.quizQueue[ui.quizIndex];
         var isCorrect = ui.quizShuffledOptions[idx] && ui.quizShuffledOptions[idx].isCorrect;
-        if (isCorrect) {
-          ui.quizCorrectCount += 1;
-        } else {
-          ui.quizWrongIds.push(cardId);
-        }
+        if (isCorrect) ui.quizCorrectCount += 1;
+        else ui.quizWrongIds.push(cardId);
         store.recordK8sQuizResult(cardId, isCorrect);
       });
     });
@@ -714,9 +1220,10 @@
       btn.addEventListener('click', function () {
         var cardId = btn.getAttribute('data-card-id');
         var val = btn.getAttribute('data-flash-rate');
+        var days = parseInt(btn.getAttribute('data-flash-days'), 10) || 0;
         ui.flashFlipped = false;
         ui.flashIndex = (ui.flashIndex + 1) % Math.max(ui.flashQueue.length, 1);
-        store.setK8sCardMastery(cardId, val);
+        store.setK8sCardMastery(cardId, val, days > 0 ? days : undefined);
       });
     });
 
@@ -750,7 +1257,7 @@
       var toggle = function () {
         var id = head.getAttribute('data-pb-toggle');
         ui.expandedIds[id] = !ui.expandedIds[id];
-        stage.innerHTML = renderPlaybookModeHtml(getAllCards());
+        stage.innerHTML = renderPlaybookModeHtml(getCardsForSubject(ui.subjectId));
         bindStageEvents(stage, container);
       };
       head.addEventListener('click', toggle);
@@ -768,11 +1275,11 @@
         var id = btn.getAttribute('data-set-mastery');
         var val = btn.getAttribute('data-mastery-val');
         store.setK8sCardMastery(id, val);
-        u.toast(val === 'mastered' ? '已標記為「已熟練」' : '已加入「加強複習」', 'success');
+        u.toast(val === 'mastered' ? '已標記為「已熟練」' : '已加入「溫習區弱點」', 'success');
       });
     });
 
-    // Edit / delete custom K8s cards
+    // Edit / delete custom cards
     stage.querySelectorAll('[data-edit-k8s]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-edit-k8s');
@@ -785,20 +1292,24 @@
       btn.addEventListener('click', async function () {
         var id = btn.getAttribute('data-del-k8s');
         var ok = await LWD.modals.confirm({
-          title: '刪除自訂 K8s 知識卡',
-          message: '確定要刪除這張自訂卡片嗎？',
+          title: '刪除溫習筆記',
+          message: '確定要刪除這張自訂溫習筆記／題目嗎？',
           confirmText: '刪除',
           danger: true
         });
         if (ok) {
           store.deleteCustomK8sCard(id);
-          u.toast('已刪除自訂 K8s 知識卡', 'info');
+          u.toast('已刪除溫習筆記', 'info');
         }
       });
     });
   }
 
   function focusCardInPlaybook(cardId) {
+    var target = getAllCards().find(function (c) { return c.id === cardId; });
+    if (target && target.subjectId) {
+      ui.subjectId = target.subjectId;
+    }
     ui.mode = 'playbook';
     ui.category = 'all';
     ui.query = '';
@@ -810,6 +1321,7 @@
   LWD.views.k8s = {
     render: render,
     openEditor: openCustomCardEditor,
+    openSubjectEditor: openSubjectEditor,
     focusCardInPlaybook: focusCardInPlaybook,
     getAllCards: getAllCards
   };

@@ -16,7 +16,7 @@
     habits: { title: '習慣追蹤', view: function () { return LWD.views.habits; } },
     notes: { title: '靈感收集箱', view: function () { return LWD.views.notes; } },
     reminders: { title: '訂閱與倒數', view: function () { return LWD.views.reminders; } },
-    k8s: { title: 'K8s 實戰複習', view: function () { return LWD.views.k8s; } }
+    k8s: { title: '溫習區與 K8s', view: function () { return LWD.views.k8s; } }
   };
 
   var currentRoute = 'overview';
