@@ -3,7 +3,7 @@
    Network-first for app shell (fresh updates online, instant offline fallback)
    ========================================================================== */
 
-const CACHE_NAME = 'lwd-app-cache-v3';
+const CACHE_NAME = 'lwd-app-cache-v4';
 const FONT_CACHE_NAME = 'lwd-font-cache-v1';
 
 const APP_SHELL_ASSETS = [
@@ -18,6 +18,7 @@ const APP_SHELL_ASSETS = [
   './js/sync.js',
   './js/report.js',
   './js/heatmap.js',
+  './js/data/k8s-bank.js',
   './js/command.js',
   './js/modals.js',
   './js/views/overview.js',
@@ -27,6 +28,7 @@ const APP_SHELL_ASSETS = [
   './js/views/notes.js',
   './js/views/reminders.js',
   './js/views/okr.js',
+  './js/views/k8s.js',
   './js/app.js'
 ];
 

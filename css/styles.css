@@ -2681,6 +2681,329 @@ button.hm-cell.hm-selected {
 }
 
 /* ==========================================================================
+   K8s Practice, Flashcards & Troubleshooting Playbook View
+   ========================================================================== */
+
+.k8s-quiz-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.k8s-quiz-body,
+.k8s-flash-body {
+  padding: 20px 22px;
+}
+
+.k8s-topic-kicker {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-blue);
+  margin-bottom: 6px;
+}
+
+.k8s-question-text {
+  margin: 0 0 18px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.k8s-options {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.k8s-option-btn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  text-align: left;
+  line-height: 1.5;
+  transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+}
+
+.k8s-option-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+.k8s-option-btn:disabled {
+  cursor: default;
+}
+
+.k8s-option-letter {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.k8s-option-text {
+  flex: 1;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.k8s-option-btn.is-correct {
+  border-color: var(--accent-green);
+  background: var(--accent-green-soft);
+}
+
+.k8s-option-btn.is-correct .k8s-option-letter {
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+  color: #ffffff;
+}
+
+.k8s-option-btn.is-wrong {
+  border-color: var(--accent-rose);
+  background: var(--accent-rose-soft);
+}
+
+.k8s-option-btn.is-wrong .k8s-option-letter {
+  background: var(--accent-rose);
+  border-color: var(--accent-rose);
+  color: #ffffff;
+}
+
+.k8s-option-btn.is-dim {
+  opacity: 0.52;
+}
+
+.k8s-answer-reveal {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+  animation: view-enter 160ms var(--ease);
+}
+
+.k8s-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.k8s-verdict.verdict-ok {
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+}
+
+.k8s-verdict.verdict-no {
+  background: var(--accent-rose-soft);
+  color: var(--accent-rose);
+}
+
+.k8s-runbook {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.k8s-section-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+}
+
+.k8s-section-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+}
+
+.k8s-def-text {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  line-height: 1.65;
+}
+
+.k8s-steps-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 1.6;
+}
+
+.k8s-cmd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.k8s-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+}
+
+.k8s-cmd-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow-x: auto;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.k8s-quiz-next-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.k8s-finish-card {
+  text-align: center;
+  padding: 40px 24px;
+}
+
+.k8s-finish-score {
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--accent-green);
+  line-height: 1.1;
+  margin-bottom: 8px;
+}
+
+.k8s-finish-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.k8s-flash-prompt {
+  padding: 28px 18px;
+  text-align: center;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.k8s-rate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.k8s-rate-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.k8s-flash-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-sidebar);
+}
+
+.k8s-playbook-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.k8s-playbook-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.k8s-playbook-item:hover {
+  border-color: var(--border-strong);
+}
+
+.k8s-playbook-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+
+.k8s-playbook-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.k8s-playbook-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.k8s-playbook-body {
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 14px;
+}
+
+.k8s-playbook-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
    Responsive Design (Tablet & Mobile Drawer)
    ========================================================================== */
 

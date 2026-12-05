@@ -15,7 +15,8 @@
     okr: { title: '季度目標 OKR', view: function () { return LWD.views.okr; } },
     habits: { title: '習慣追蹤', view: function () { return LWD.views.habits; } },
     notes: { title: '靈感收集箱', view: function () { return LWD.views.notes; } },
-    reminders: { title: '訂閱與倒數', view: function () { return LWD.views.reminders; } }
+    reminders: { title: '訂閱與倒數', view: function () { return LWD.views.reminders; } },
+    k8s: { title: 'K8s 實戰複習', view: function () { return LWD.views.k8s; } }
   };
 
   var currentRoute = 'overview';
@@ -79,6 +80,9 @@
     var avgOkr = objectives.length > 0
       ? Math.round(objectives.reduce(function (sum, o) { return sum + LWD.store.getObjectiveProgress(o); }, 0) / objectives.length)
       : 0;
+    var allK8s = (LWD.views && LWD.views.k8s && LWD.views.k8s.getAllCards) ? LWD.views.k8s.getAllCards() : (LWD.K8S_BANK || []);
+    var k8sProg = (state.k8s && state.k8s.progress) ? state.k8s.progress : {};
+    var masteredK8s = allK8s.filter(function (c) { return k8sProg[c.id] && k8sProg[c.id].mastery === 'mastered'; }).length;
 
     var bTasks = document.getElementById('badge-tasks');
     var bRecords = document.getElementById('badge-records');
@@ -86,6 +90,7 @@
     var bHabits = document.getElementById('badge-habits');
     var bNotes = document.getElementById('badge-notes');
     var bReminders = document.getElementById('badge-reminders');
+    var bK8s = document.getElementById('badge-k8s');
 
     if (bTasks) bTasks.textContent = String(openTasks);
     if (bRecords) bRecords.textContent = String(state.records.length);
@@ -96,6 +101,7 @@
       bReminders.textContent = alertReminders > 0 ? (alertReminders + '!') : String((state.reminders || []).length);
       bReminders.classList.toggle('badge-alert-pill', alertReminders > 0);
     }
+    if (bK8s) bK8s.textContent = masteredK8s + '/' + allK8s.length;
   }
 
   function updateSyncIndicator(syncInfo) {

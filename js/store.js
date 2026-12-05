@@ -8,7 +8,7 @@
   const LWD = (global.LWD = global.LWD || {});
   const DATA_KEY = 'lwd_app_data_v1';
   const SYNC_CONFIG_KEY = 'lwd_sync_config_v1';
-  const SCHEMA_VERSION = 3;
+  const SCHEMA_VERSION = 4;
 
   function createEmptyData() {
     return {
@@ -19,7 +19,8 @@
       habits: [],
       notes: [],
       reminders: [],
-      objectives: []
+      objectives: [],
+      k8s: { progress: {}, customCards: [] }
     };
   }
 
@@ -449,6 +450,41 @@
     };
   }
 
+  function normalizeK8s(raw) {
+    var progress = {};
+    if (raw && raw.progress && typeof raw.progress === 'object') {
+      Object.keys(raw.progress).forEach(function (k) {
+        var entry = raw.progress[k];
+        if (!entry || typeof entry !== 'object') return;
+        progress[k] = {
+          mastery: ['unseen', 'learning', 'mastered'].indexOf(entry.mastery) >= 0 ? entry.mastery : 'unseen',
+          rightCount: Math.max(0, parseInt(entry.rightCount, 10) || 0),
+          wrongCount: Math.max(0, parseInt(entry.wrongCount, 10) || 0),
+          lastReviewedAt: entry.lastReviewedAt || null
+        };
+      });
+    }
+    var customCards = Array.isArray(raw && raw.customCards)
+      ? raw.customCards
+          .filter(function (c) { return c && String(c.title || '').trim(); })
+          .map(function (c) {
+            return {
+              id: c.id || ('k8s_custom_' + LWD.utils.uid('c')),
+              category: String(c.category || 'troubleshooting'),
+              difficulty: String(c.difficulty || '自訂'),
+              title: String(c.title).trim(),
+              question: String(c.question || c.title).trim(),
+              definition: String(c.definition || '').trim(),
+              steps: Array.isArray(c.steps) ? c.steps.map(String).filter(Boolean) : [],
+              commands: Array.isArray(c.commands) ? c.commands.map(String).filter(Boolean) : [],
+              options: Array.isArray(c.options) ? c.options.map(String).filter(Boolean) : [],
+              answerIndex: parseInt(c.answerIndex, 10) || 0
+            };
+          })
+      : [];
+    return { progress: progress, customCards: customCards };
+  }
+
   function normalizeData(raw) {
     var base = createEmptyData();
     if (!raw || typeof raw !== 'object') return base;
@@ -460,7 +496,8 @@
       habits: Array.isArray(raw.habits) ? raw.habits.map(normalizeHabit) : [],
       notes: Array.isArray(raw.notes) ? raw.notes.map(normalizeNote) : [],
       reminders: Array.isArray(raw.reminders) ? raw.reminders.map(normalizeReminder) : [],
-      objectives: Array.isArray(raw.objectives) ? raw.objectives.map(normalizeObjective) : []
+      objectives: Array.isArray(raw.objectives) ? raw.objectives.map(normalizeObjective) : [],
+      k8s: normalizeK8s(raw.k8s)
     };
   }
 
@@ -1044,6 +1081,77 @@
     return updateObjective(objId, { keyResults: nextKrs, status: nextStatus });
   }
 
+  // ---- K8s Mastery & Custom Cards Operations ----
+  function ensureK8sState() {
+    if (!state.k8s || typeof state.k8s !== 'object') {
+      state.k8s = { progress: {}, customCards: [] };
+    }
+    if (!state.k8s.progress) state.k8s.progress = {};
+    if (!Array.isArray(state.k8s.customCards)) state.k8s.customCards = [];
+  }
+
+  function recordK8sQuizResult(cardId, isCorrect) {
+    ensureK8sState();
+    var prev = state.k8s.progress[cardId] || { mastery: 'unseen', rightCount: 0, wrongCount: 0, lastReviewedAt: null };
+    var nextRight = prev.rightCount + (isCorrect ? 1 : 0);
+    var nextWrong = prev.wrongCount + (isCorrect ? 0 : 1);
+    var nextMastery = isCorrect ? (nextRight >= 1 ? 'mastered' : 'learning') : 'learning';
+    state.k8s.progress[cardId] = {
+      mastery: nextMastery,
+      rightCount: nextRight,
+      wrongCount: nextWrong,
+      lastReviewedAt: new Date().toISOString()
+    };
+    commit();
+    return state.k8s.progress[cardId];
+  }
+
+  function setK8sCardMastery(cardId, mastery) {
+    ensureK8sState();
+    var prev = state.k8s.progress[cardId] || { mastery: 'unseen', rightCount: 0, wrongCount: 0, lastReviewedAt: null };
+    state.k8s.progress[cardId] = Object.assign({}, prev, {
+      mastery: ['unseen', 'learning', 'mastered'].indexOf(mastery) >= 0 ? mastery : 'learning',
+      lastReviewedAt: new Date().toISOString()
+    });
+    commit();
+    return state.k8s.progress[cardId];
+  }
+
+  function addCustomK8sCard(input) {
+    ensureK8sState();
+    var card = {
+      id: 'k8s_custom_' + LWD.utils.uid('c'),
+      category: String(input.category || 'troubleshooting'),
+      difficulty: String(input.difficulty || '自訂'),
+      title: String(input.title || '').trim(),
+      question: String(input.question || '').trim(),
+      definition: String(input.definition || '').trim(),
+      steps: Array.isArray(input.steps) ? input.steps : [],
+      commands: Array.isArray(input.commands) ? input.commands : [],
+      options: Array.isArray(input.options) ? input.options : [],
+      answerIndex: 0
+    };
+    state.k8s.customCards.unshift(card);
+    commit();
+    return card;
+  }
+
+  function updateCustomK8sCard(id, patch) {
+    ensureK8sState();
+    var idx = state.k8s.customCards.findIndex(function (c) { return c.id === id; });
+    if (idx === -1) return null;
+    state.k8s.customCards[idx] = Object.assign({}, state.k8s.customCards[idx], patch, { id: id });
+    commit();
+    return state.k8s.customCards[idx];
+  }
+
+  function deleteCustomK8sCard(id) {
+    ensureK8sState();
+    state.k8s.customCards = state.k8s.customCards.filter(function (c) { return c.id !== id; });
+    delete state.k8s.progress[id];
+    commit();
+  }
+
   // ---- Bulk / Backup Operations ----
   function exportPayload() {
     var s = getState();
@@ -1056,7 +1164,8 @@
       habits: s.habits,
       notes: s.notes,
       reminders: s.reminders,
-      objectives: s.objectives
+      objectives: s.objectives,
+      k8s: s.k8s || { progress: {}, customCards: [] }
     };
   }
 
@@ -1115,6 +1224,11 @@
     updateObjective: updateObjective,
     deleteObjective: deleteObjective,
     updateKeyResultValue: updateKeyResultValue,
+    recordK8sQuizResult: recordK8sQuizResult,
+    setK8sCardMastery: setK8sCardMastery,
+    addCustomK8sCard: addCustomK8sCard,
+    updateCustomK8sCard: updateCustomK8sCard,
+    deleteCustomK8sCard: deleteCustomK8sCard,
     exportPayload: exportPayload,
     replaceData: replaceData,
     clearAllData: clearAllData,

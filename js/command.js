@@ -123,7 +123,8 @@
       { id: 'nav-go-okr', group: '前往專區', icon: 'target', title: '季度目標 OKR', subtitle: '季度目標與 Key Results 進度追蹤', keywords: 'okr 季度 目標 關鍵結果', route: 'okr' },
       { id: 'nav-go-habits', group: '前往專區', icon: 'flame', title: '習慣追蹤與熱力圖', subtitle: '7 天打卡矩陣與年度活躍熱力圖', keywords: '習慣 打卡 熱力圖 habits heatmap', route: 'habits' },
       { id: 'nav-go-notes', group: '前往專區', icon: 'lightbulb', title: '靈感收集箱', subtitle: '快速筆記、置頂與一鍵轉待辦', keywords: '筆記 靈感 notes inbox', route: 'notes' },
-      { id: 'nav-go-reminders', group: '前往專區', icon: 'bell', title: '訂閱與倒數提醒', subtitle: '軟體訂閱續費與重要紀念日', keywords: '訂閱 倒數 提醒 reminders', route: 'reminders' }
+      { id: 'nav-go-reminders', group: '前往專區', icon: 'bell', title: '訂閱與倒數提醒', subtitle: '軟體訂閱續費與重要紀念日', keywords: '訂閱 倒數 提醒 reminders', route: 'reminders' },
+      { id: 'nav-go-k8s', group: '前往專區', icon: 'terminal', title: 'K8s 實戰複習與排查', subtitle: 'Kubernetes 定義、故障排查步驟與測驗閃卡', keywords: 'k8s kubernetes pod kubectl 排查 測驗 閃卡', route: 'k8s' }
     ].map(function (item) {
       item.run = function () { LWD.app.navigate(item.route); };
       return item;
@@ -260,7 +261,29 @@
       }
     });
 
-    // 7. Matching actions & routes
+    // 7. K8s Knowledge & Troubleshooting Playbooks
+    var allK8s = (LWD.views && LWD.views.k8s && LWD.views.k8s.getAllCards) ? LWD.views.k8s.getAllCards() : (LWD.K8S_BANK || []);
+    allK8s.forEach(function (c) {
+      var hay = [c.title, c.question, c.definition, (c.steps || []).join(' '), (c.commands || []).join(' ')].join(' ').toLowerCase();
+      if (hay.indexOf(q) >= 0) {
+        results.push({
+          id: 'res-k8s-' + c.id,
+          group: 'K8s 排查與定義',
+          icon: 'terminal',
+          title: c.title,
+          subtitle: c.definition ? c.definition.slice(0, 68) : c.question.slice(0, 68),
+          run: function () {
+            if (LWD.views.k8s && LWD.views.k8s.focusCardInPlaybook) {
+              LWD.views.k8s.focusCardInPlaybook(c.id);
+            } else {
+              LWD.app.navigate('k8s');
+            }
+          }
+        });
+      }
+    });
+
+    // 8. Matching actions & routes
     getQuickActions().concat(getNavItems()).forEach(function (item) {
       var hay = (item.title + ' ' + item.subtitle + ' ' + (item.keywords || '')).toLowerCase();
       if (hay.indexOf(q) >= 0) {
@@ -268,7 +291,7 @@
       }
     });
 
-    return results.slice(0, 24);
+    return results.slice(0, 26);
   }
 
   function openPalette() {
