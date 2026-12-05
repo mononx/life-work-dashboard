@@ -124,7 +124,7 @@
       { id: 'nav-go-habits', group: '前往專區', icon: 'flame', title: '習慣追蹤與熱力圖', subtitle: '7 天打卡矩陣與年度活躍熱力圖', keywords: '習慣 打卡 熱力圖 habits heatmap', route: 'habits' },
       { id: 'nav-go-notes', group: '前往專區', icon: 'lightbulb', title: '靈感收集箱', subtitle: '快速筆記、置頂與一鍵轉待辦', keywords: '筆記 靈感 notes inbox', route: 'notes' },
       { id: 'nav-go-reminders', group: '前往專區', icon: 'bell', title: '訂閱與倒數提醒', subtitle: '軟體訂閱續費與重要紀念日', keywords: '訂閱 倒數 提醒 reminders', route: 'reminders' },
-      { id: 'nav-go-k8s', group: '前往專區', icon: 'terminal', title: 'K8s 實戰複習與排查', subtitle: 'Kubernetes 定義、故障排查步驟與測驗閃卡', keywords: 'k8s kubernetes pod kubectl 排查 測驗 閃卡', route: 'k8s' }
+      { id: 'nav-go-k8s', group: '前往專區', icon: 'terminal', title: '溫習區與 K8s 知識庫', subtitle: 'K8s 功能組件、常用指令、6 大對照表、排查手冊與測驗', keywords: 'k8s kubernetes pod kubectl 排查 測驗 閃卡 溫習 組件 架構 指令', route: 'k8s' }
     ].map(function (item) {
       item.run = function () { LWD.app.navigate(item.route); };
       return item;
@@ -261,7 +261,72 @@
       }
     });
 
-    // 7. K8s Knowledge & Troubleshooting Playbooks
+    // 7. K8s Architecture Components & Core Features
+    var k8sCompGroups = (LWD.K8S_COMPONENTS && Array.isArray(LWD.K8S_COMPONENTS.groups)) ? LWD.K8S_COMPONENTS.groups : [];
+    k8sCompGroups.forEach(function (g) {
+      (g.items || []).forEach(function (comp, idx) {
+        var hay = [comp.name, comp.role, comp.desc, g.title].join(' ').toLowerCase();
+        if (hay.indexOf(q) >= 0) {
+          results.push({
+            id: 'res-k8s-comp-' + g.id + '-' + idx,
+            group: 'K8s 架構組件',
+            icon: 'book-open',
+            title: comp.name + '（' + comp.role + '）',
+            subtitle: g.title + '・' + comp.desc.slice(0, 60),
+            run: function () {
+              if (LWD.views.k8s && LWD.views.k8s.openReferencePanel) {
+                LWD.views.k8s.openReferencePanel('arch');
+              } else {
+                LWD.app.navigate('k8s');
+              }
+            }
+          });
+        }
+      });
+    });
+
+    (LWD.K8S_FEATURES || []).forEach(function (feat, idx) {
+      var hay = [feat.title, feat.badge, feat.desc, feat.objects].join(' ').toLowerCase();
+      if (hay.indexOf(q) >= 0) {
+        results.push({
+          id: 'res-k8s-feat-' + idx,
+          group: 'K8s 核心功能',
+          icon: 'book-open',
+          title: feat.title,
+          subtitle: feat.badge + '・' + feat.desc.slice(0, 60),
+          run: function () {
+            if (LWD.views.k8s && LWD.views.k8s.openReferencePanel) {
+              LWD.views.k8s.openReferencePanel('arch');
+            } else {
+              LWD.app.navigate('k8s');
+            }
+          }
+        });
+      }
+    });
+
+    // 8. K8s Common kubectl Commands
+    (LWD.K8S_COMMANDS || []).forEach(function (item, idx) {
+      var hay = (item.cmd + ' ' + item.desc).toLowerCase();
+      if (hay.indexOf(q) >= 0) {
+        results.push({
+          id: 'res-k8s-cmd-' + idx,
+          group: 'K8s 常用指令',
+          icon: 'terminal',
+          title: item.cmd,
+          subtitle: item.desc,
+          run: function () {
+            if (LWD.views.k8s && LWD.views.k8s.openReferencePanel) {
+              LWD.views.k8s.openReferencePanel('commands', item.cmd);
+            } else {
+              LWD.app.navigate('k8s');
+            }
+          }
+        });
+      }
+    });
+
+    // 9. K8s Knowledge & Troubleshooting Playbooks
     var allK8s = (LWD.views && LWD.views.k8s && LWD.views.k8s.getAllCards) ? LWD.views.k8s.getAllCards() : (LWD.K8S_BANK || []);
     allK8s.forEach(function (c) {
       var hay = [c.title, c.question, c.definition, (c.steps || []).join(' '), (c.commands || []).join(' ')].join(' ').toLowerCase();
@@ -283,7 +348,7 @@
       }
     });
 
-    // 8. Matching actions & routes
+    // 10. Matching actions & routes
     getQuickActions().concat(getNavItems()).forEach(function (item) {
       var hay = (item.title + ' ' + item.subtitle + ' ' + (item.keywords || '')).toLowerCase();
       if (hay.indexOf(q) >= 0) {
@@ -291,7 +356,7 @@
       }
     });
 
-    return results.slice(0, 26);
+    return results.slice(0, 28);
   }
 
   function openPalette() {

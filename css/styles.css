@@ -3260,6 +3260,195 @@ button.hm-cell.hm-selected {
   flex-wrap: wrap;
 }
 
+/* K8s Knowledge Reference Hub (Core Features, Components, kubectl Commands) */
+.k8s-ref-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+  letter-spacing: -0.01em;
+}
+
+.k8s-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.k8s-feature-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.k8s-feature-card:hover {
+  border-color: var(--border-strong);
+}
+
+.k8s-feature-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.k8s-feature-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  flex: 1;
+}
+
+.k8s-feature-objs {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  word-break: break-word;
+}
+
+.k8s-flow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.k8s-flow-step {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-blue);
+  font-size: 12.5px;
+  color: var(--text-primary);
+  line-height: 1.55;
+}
+
+.k8s-comp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.k8s-comp-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.k8s-comp-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.k8s-comp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+
+.k8s-comp-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.k8s-comp-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.k8s-comp-role {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--accent-blue);
+}
+
+.k8s-comp-desc {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.k8s-cmdref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.k8s-cmdref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.k8s-cmdref-row:hover {
+  border-color: var(--border-strong);
+}
+
+.k8s-cmdref-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.k8s-cmdref-code-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.k8s-cmdref-code-line .k8s-cmd-code {
+  min-width: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  padding: 4px 8px;
+}
+
+.k8s-cmdref-desc {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
 /* ==========================================================================
    Responsive Design (Tablet & Mobile Drawer)
    ========================================================================== */
@@ -3356,6 +3545,10 @@ button.hm-cell.hm-selected {
     grid-template-columns: 1fr;
   }
 
+  .k8s-feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   /* Mobile-friendly horizontal snap-scroll Kanban board */
   .kanban-board {
     display: flex;
@@ -3388,8 +3581,30 @@ button.hm-cell.hm-selected {
   }
 
   .reminders-grid,
-  .notes-grid {
+  .notes-grid,
+  .k8s-feature-grid,
+  .k8s-comp-grid {
     grid-template-columns: 1fr;
+  }
+
+  .k8s-cmdref-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .k8s-cmdref-code-line {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .k8s-cmdref-code-line .k8s-cmd-code {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  .k8s-cmdref-row > .btn {
+    align-self: flex-end;
   }
 
   .modal-root {

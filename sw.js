@@ -3,7 +3,7 @@
    Network-first for app shell (fresh updates online, instant offline fallback)
    ========================================================================== */
 
-const CACHE_NAME = 'lwd-app-cache-v5';
+const CACHE_NAME = 'lwd-app-cache-v6';
 const FONT_CACHE_NAME = 'lwd-font-cache-v1';
 
 const APP_SHELL_ASSETS = [

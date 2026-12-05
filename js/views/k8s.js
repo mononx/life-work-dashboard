@@ -15,7 +15,10 @@
     // Study Hub state
     activeRecallMask: false,
     revealedMaskIds: {}, // cardId -> boolean (when activeRecallMask is ON)
-    activeSheetId: 'cs_incidents', // default to On-call incident table or toggleable
+    refPanel: 'arch', // 'arch' (功能與組件) | 'commands' (常用指令) | 'sheets' (6大對照表)
+    cmdGroup: 'all',
+    cmdQuery: '',
+    activeSheetId: 'cs_incidents',
     editingMnemonicId: null,
     // Quiz session state
     quizQueue: [],
@@ -456,39 +459,156 @@
       return true;
     });
 
-    var cheatSheetSection = isK8s && activeSheet
-      ? '<section class="surface-panel study-cheatsheet-panel">' +
-          '<div class="panel-header" style="flex-wrap:wrap;gap:8px;">' +
-            '<h2 class="panel-title">' + u.icon('book-open', 15) + ' K8s 六大高頻核心對照總表（Cheat Sheets）</h2>' +
-            '<span class="form-hint">面試・CKA・On-call 一頁速查</span>' +
-          '</div>' +
-          '<div class="cheatsheet-tabs">' +
-            sheets.map(function (sh) {
+    function renderArchPanelHtml() {
+      var feats = Array.isArray(LWD.K8S_FEATURES) ? LWD.K8S_FEATURES : [];
+      var comp = LWD.K8S_COMPONENTS || { flow: [], groups: [] };
+      return (
+        '<div class="panel-body">' +
+          '<div class="k8s-ref-subtitle">一、Kubernetes 六大核心功能</div>' +
+          '<div class="k8s-feature-grid">' +
+            feats.map(function (f) {
               return (
-                '<button type="button" class="tag-pill ' + (sh.id === activeSheet.id ? 'active' : '') + '" data-select-sheet="' + u.escapeHtml(sh.id) + '">' +
-                  u.escapeHtml(sh.title.replace(/^\d+\.\s*/, '').split('（')[0]) +
-                '</button>'
+                '<div class="k8s-feature-card">' +
+                  '<div class="k8s-feature-head">' +
+                    '<strong>' + u.escapeHtml(f.title) + '</strong>' +
+                    '<span class="badge badge-blue">' + u.escapeHtml(f.badge) + '</span>' +
+                  '</div>' +
+                  '<p class="k8s-feature-desc">' + u.escapeHtml(f.desc) + '</p>' +
+                  '<div class="k8s-feature-objs mono">' + u.escapeHtml(f.objects) + '</div>' +
+                '</div>'
               );
             }).join('') +
           '</div>' +
-          '<div class="panel-body">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
-              '<strong style="font-size:14px;color:var(--text-primary);">' + u.escapeHtml(activeSheet.title) + '</strong>' +
-              '<span class="badge badge-blue">' + u.escapeHtml(activeSheet.tag) + '</span>' +
-            '</div>' +
-            '<div class="cheatsheet-table-wrap">' +
-              '<table class="cheatsheet-table">' +
-                '<thead><tr>' + activeSheet.columns.map(function (col) { return '<th>' + u.escapeHtml(col) + '</th>'; }).join('') + '</tr></thead>' +
-                '<tbody>' +
-                  activeSheet.rows.map(function (row) {
-                    return '<tr>' + row.map(function (cell, idx) {
-                      return '<td class="' + (idx === 0 ? 'cs-col-key' : '') + '">' + u.escapeHtml(cell) + '</td>';
-                    }).join('') + '</tr>';
-                  }).join('') +
-                '</tbody>' +
-              '</table>' +
+
+          '<div class="k8s-ref-subtitle" style="margin-top:20px;">二、組件協作一條龍（從 kubectl apply 到 Pod 啟動）</div>' +
+          '<div class="k8s-flow-list">' +
+            (comp.flow || []).map(function (step) {
+              return '<div class="k8s-flow-step">' + u.escapeHtml(step) + '</div>';
+            }).join('') +
+          '</div>' +
+
+          '<div class="k8s-ref-subtitle" style="margin-top:20px;">三、Kubernetes 完整架構組件拆解</div>' +
+          '<div class="k8s-comp-groups">' +
+            (comp.groups || []).map(function (g) {
+              return (
+                '<div class="k8s-comp-group">' +
+                  '<div class="k8s-comp-group-head">' +
+                    '<strong>' + u.escapeHtml(g.title) + '</strong>' +
+                    '<span class="badge badge-neutral">' + u.escapeHtml(g.badge) + '</span>' +
+                  '</div>' +
+                  '<div class="k8s-comp-grid">' +
+                    (g.items || []).map(function (it) {
+                      return (
+                        '<div class="k8s-comp-card">' +
+                          '<div class="k8s-comp-name mono">' + u.escapeHtml(it.name) + '</div>' +
+                          '<div class="k8s-comp-role">' + u.escapeHtml(it.role) + '</div>' +
+                          '<p class="k8s-comp-desc">' + u.escapeHtml(it.desc) + '</p>' +
+                        '</div>'
+                      );
+                    }).join('') +
+                  '</div>' +
+                '</div>'
+              );
+            }).join('') +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function renderCommandsPanelHtml() {
+      var groups = Array.isArray(LWD.K8S_COMMAND_GROUPS) ? LWD.K8S_COMMAND_GROUPS : [];
+      var cmds = Array.isArray(LWD.K8S_COMMANDS) ? LWD.K8S_COMMANDS : [];
+      var cq = ui.cmdQuery.trim().toLowerCase();
+      var filtered = cmds.filter(function (item) {
+        if (ui.cmdGroup !== 'all' && item.group !== ui.cmdGroup) return false;
+        if (cq && (item.cmd + ' ' + item.desc).toLowerCase().indexOf(cq) === -1) return false;
+        return true;
+      });
+      var groupLabelMap = {};
+      groups.forEach(function (g) { groupLabelMap[g.id] = g.label; });
+
+      return (
+        '<div class="cheatsheet-tabs" style="justify-content:space-between;">' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+            groups.map(function (g) {
+              return '<button type="button" class="tag-pill ' + (ui.cmdGroup === g.id ? 'active' : '') + '" data-cmd-group="' + u.escapeHtml(g.id) + '">' + u.escapeHtml(g.label) + '</button>';
+            }).join('') +
+          '</div>' +
+          '<div class="search-box" style="max-width:240px;flex:1 1 180px;">' +
+            '<span class="search-box-icon">' + u.icon('search', 14) + '</span>' +
+            '<input type="search" class="input" id="k8s-cmd-search" style="height:30px;font-size:12.5px;" placeholder="篩選指令（如 logs / drain / rollout）..." value="' + u.escapeHtml(ui.cmdQuery) + '">' +
+          '</div>' +
+        '</div>' +
+        '<div class="panel-body">' +
+          (filtered.length === 0
+            ? '<div class="empty-state" style="padding:24px 12px;"><p class="empty-state-desc" style="margin:0;">找不到符合的 kubectl 指令</p></div>'
+            : '<div class="k8s-cmdref-list">' +
+                filtered.map(function (item) {
+                  return (
+                    '<div class="k8s-cmdref-row">' +
+                      '<div class="k8s-cmdref-main">' +
+                        '<div class="k8s-cmdref-code-line">' +
+                          '<code class="k8s-cmd-code">' + u.escapeHtml(item.cmd) + '</code>' +
+                          '<span class="badge badge-neutral" style="font-size:10.5px;">' + u.escapeHtml(groupLabelMap[item.group] || item.group) + '</span>' +
+                        '</div>' +
+                        '<div class="k8s-cmdref-desc">' + u.escapeHtml(item.desc) + '</div>' +
+                      '</div>' +
+                      '<button type="button" class="btn btn-secondary btn-sm" data-copy-cmd="' + u.escapeHtml(item.cmd) + '" title="複製指令">' + u.icon('copy', 12) + ' 複製</button>' +
+                    '</div>'
+                  );
+                }).join('') +
+              '</div>') +
+        '</div>'
+      );
+    }
+
+    function renderSheetsPanelHtml() {
+      if (!activeSheet) return '';
+      return (
+        '<div class="cheatsheet-tabs">' +
+          sheets.map(function (sh) {
+            return (
+              '<button type="button" class="tag-pill ' + (sh.id === activeSheet.id ? 'active' : '') + '" data-select-sheet="' + u.escapeHtml(sh.id) + '">' +
+                u.escapeHtml(sh.title.replace(/^\d+\.\s*/, '').split('（')[0]) +
+              '</button>'
+            );
+          }).join('') +
+        '</div>' +
+        '<div class="panel-body">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
+            '<strong style="font-size:14px;color:var(--text-primary);">' + u.escapeHtml(activeSheet.title) + '</strong>' +
+            '<span class="badge badge-blue">' + u.escapeHtml(activeSheet.tag) + '</span>' +
+          '</div>' +
+          '<div class="cheatsheet-table-wrap">' +
+            '<table class="cheatsheet-table">' +
+              '<thead><tr>' + activeSheet.columns.map(function (col) { return '<th>' + u.escapeHtml(col) + '</th>'; }).join('') + '</tr></thead>' +
+              '<tbody>' +
+                activeSheet.rows.map(function (row) {
+                  return '<tr>' + row.map(function (cell, idx) {
+                    return '<td class="' + (idx === 0 ? 'cs-col-key' : '') + '">' + u.escapeHtml(cell) + '</td>';
+                  }).join('') + '</tr>';
+                }).join('') +
+              '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    var totalCmds = Array.isArray(LWD.K8S_COMMANDS) ? LWD.K8S_COMMANDS.length : 0;
+    var cheatSheetSection = isK8s
+      ? '<section class="surface-panel study-cheatsheet-panel" id="k8s-ref-hub">' +
+          '<div class="panel-header" style="flex-wrap:wrap;gap:10px;">' +
+            '<h2 class="panel-title">' + u.icon('book-open', 15) + ' K8s 知識庫總覽（功能組件・常用指令・對照總表）</h2>' +
+            '<div class="segmented" role="group" aria-label="切換 K8s 參考模組">' +
+              '<button type="button" class="segmented-btn ' + (ui.refPanel === 'arch' ? 'active' : '') + '" data-ref-panel="arch">功能與組件</button>' +
+              '<button type="button" class="segmented-btn ' + (ui.refPanel === 'commands' ? 'active' : '') + '" data-ref-panel="commands">常用指令 (' + totalCmds + ')</button>' +
+              '<button type="button" class="segmented-btn ' + (ui.refPanel === 'sheets' ? 'active' : '') + '" data-ref-panel="sheets">6 大對照表</button>' +
             '</div>' +
           '</div>' +
+          (ui.refPanel === 'arch' ? renderArchPanelHtml() :
+            ui.refPanel === 'commands' ? renderCommandsPanelHtml() :
+            renderSheetsPanelHtml()) +
         '</section>'
       : '';
 
@@ -1050,6 +1170,35 @@
       });
     });
 
+    // Study Hub: Reference Panel tab switch (功能與組件 / 常用指令 / 6 大對照表)
+    stage.querySelectorAll('[data-ref-panel]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.refPanel = btn.getAttribute('data-ref-panel');
+        render(container);
+      });
+    });
+
+    stage.querySelectorAll('[data-cmd-group]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.cmdGroup = btn.getAttribute('data-cmd-group');
+        render(container);
+      });
+    });
+
+    var cmdSearch = stage.querySelector('#k8s-cmd-search');
+    if (cmdSearch) {
+      cmdSearch.addEventListener('input', function (e) {
+        ui.cmdQuery = e.target.value;
+        var pos = cmdSearch.selectionStart;
+        render(container);
+        var nextInp = container.querySelector('#k8s-cmd-search');
+        if (nextInp) {
+          nextInp.focus();
+          if (typeof pos === 'number') nextInp.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
     // Study Hub: Cheat Sheet tab switch
     stage.querySelectorAll('[data-select-sheet]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1317,12 +1466,24 @@
     LWD.app.navigate('k8s');
   }
 
+  function openReferencePanel(panelName, cmdQuery) {
+    ui.subjectId = 'k8s';
+    ui.mode = 'study';
+    ui.refPanel = panelName || 'arch';
+    if (typeof cmdQuery === 'string') {
+      ui.cmdGroup = 'all';
+      ui.cmdQuery = cmdQuery;
+    }
+    LWD.app.navigate('k8s');
+  }
+
   LWD.views = LWD.views || {};
   LWD.views.k8s = {
     render: render,
     openEditor: openCustomCardEditor,
     openSubjectEditor: openSubjectEditor,
     focusCardInPlaybook: focusCardInPlaybook,
+    openReferencePanel: openReferencePanel,
     getAllCards: getAllCards
   };
 })(window);
